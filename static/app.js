@@ -169,6 +169,35 @@
     }
   }
 
+  // ----- video de YouTube: se carga solo al tocarlo (ahorra datos)
+  $$('.video[data-youtube]').forEach(function (v) {
+    var enlace = $('.video-enlace', v);
+    enlace.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      var f = document.createElement('iframe');
+      f.src = 'https://www.youtube-nocookie.com/embed/' + v.dataset.youtube + '?autoplay=1&rel=0';
+      f.title = 'Video: ' + (v.dataset.titulo || 'publicación');
+      f.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+      f.allowFullscreen = true;
+      v.replaceChild(f, enlace);
+      f.focus();
+    });
+  });
+
+  // ----- mapa: se carga solo si la persona lo pide
+  $$('.mapa[data-src]').forEach(function (m) {
+    var b = $('.mapa-cargar', m);
+    if (!b) return;
+    b.addEventListener('click', function () {
+      var f = document.createElement('iframe');
+      f.src = m.dataset.src;
+      f.title = 'Mapa: ubicación del colegio';
+      f.loading = 'lazy';
+      f.referrerPolicy = 'no-referrer-when-downgrade';
+      m.replaceChild(f, b);
+    });
+  });
+
   // ----- carrusel
   $$('.carrusel').forEach(function (c) {
     var pista = $('.carrusel-pista', c), diapos = $$('.diapo', c), puntos = $$('.carrusel-punto', c);
