@@ -1,10 +1,11 @@
-"""Genera datos/publicaciones.csv y datos/plantilla-publicaciones.xlsx con el calendario de noviembre de 2026."""
-import csv
+"""Genera datos/publicaciones.xlsx (la hoja que alimenta el sitio) con el calendario de noviembre de 2026."""
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 COLUMNAS = ["id", "fecha", "hora", "linea", "formato", "titulo", "texto", "hashtags",
-            "imagen", "enlace", "estado", "responsable"]
+            "imagen", "video", "enlace", "estado", "responsable"]
+VACIAS = {"de", "la", "el", "en", "y", "los", "las", "del", "para", "con", "su", "que", "es", "a", "al",
+          "nuestros", "nuestras", "como", "lo", "ya", "tienen", "agenda", "semana", "este", "esta", "e"}
 
 H = "#SumapazEnRed #GimnasioDelCampo"
 P = [
@@ -129,19 +130,23 @@ def slug(fecha, titulo):
     return f"{fecha}-{t}"
 
 
+def carpeta(fecha, titulo):
+    import re, unicodedata
+    t = unicodedata.normalize("NFD", titulo.lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    palabras = [w for w in re.findall(r"[a-z0-9]+", t) if w not in VACIAS][:3]
+    return f"static/imagenes/{fecha[5:]}-{'-'.join(palabras)}/"
+
+
 filas = []
 for fecha, hora, linea, formato, titulo, texto, hashtags, imagen, resp in P:
     filas.append({"id": slug(fecha, titulo), "fecha": fecha, "hora": hora, "linea": linea,
                   "formato": formato, "titulo": titulo, "texto": texto, "hashtags": hashtags,
-                  "imagen": imagen, "enlace": "", "estado": "programado", "responsable": resp})
+                  "imagen": imagen or carpeta(fecha, titulo), "video": "", "enlace": "",
+                  "estado": "programado", "responsable": resp})
 
 (RAIZ / "datos").mkdir(exist_ok=True)
-with open(RAIZ / "datos" / "publicaciones.csv", "w", newline="", encoding="utf-8") as f:
-    w = csv.DictWriter(f, fieldnames=COLUMNAS)
-    w.writeheader()
-    w.writerows(filas)
 
-# Plantilla de Excel / Google Sheets con listas desplegables
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.worksheet.datavalidation import DataValidation
@@ -154,17 +159,20 @@ for fila in filas:
     ws.append([fila[c] for c in COLUMNAS])
 for c in ws[1]:
     c.font = Font(bold=True, color="FFFFFF")
-    c.fill = PatternFill("solid", fgColor="1D5FA8")
-anchos = [34, 12, 7, 12, 11, 38, 70, 40, 34, 24, 12, 22]
+    c.fill = PatternFill("solid", fgColor="1E3A2C")
+anchos = [34, 12, 7, 12, 11, 38, 70, 40, 44, 40, 24, 12, 22]
 for i, a in enumerate(anchos):
     ws.column_dimensions[chr(65 + i)].width = a
-for fila in ws.iter_rows(min_row=2):
+for fila in ws.iter_rows(min_row=2, max_row=1000):
     for c in fila:
         c.alignment = Alignment(wrap_text=True, vertical="top")
+for col in "BC":  # fecha y hora como texto: Excel no las convierte
+    for fila in range(2, 1001):
+        ws[f"{col}{fila}"].number_format = "@"
 validaciones = {
     "D": '"agenda,aprendemos,territorio,familias,momentos"',
     "E": '"Foto,Carrusel,Infografía,Reel,Video,Story,En vivo"',
-    "K": '"borrador,programado,publicado"',
+    "L": '"borrador,programado,publicado"',
 }
 for col, lista in validaciones.items():
     dv = DataValidation(type="list", formula1=lista, allow_blank=False)
@@ -175,23 +183,27 @@ ws.freeze_panes = "B2"
 ayuda = wb.create_sheet("Instrucciones")
 for linea in [
     ["Columna", "Qué poner"],
-    ["id", "Opcional. Si queda vacío se genera con la fecha y el título. No lo cambies después de publicar: es parte del enlace."],
-    ["fecha", "AAAA-MM-DD (también sirve DD/MM/AAAA)."],
-    ["hora", "HH:MM en hora de Colombia."],
+    ["id", "Opcional. Si queda vacío se crea con la fecha y el título. No lo cambies después de publicar: es parte del enlace."],
+    ["fecha", "AAAA-MM-DD, por ejemplo 2026-12-03 (también sirve 03/12/2026)."],
+    ["hora", "HH:MM en hora de Colombia, por ejemplo 18:30."],
     ["linea", "agenda · aprendemos · territorio · familias · momentos"],
     ["formato", "Foto · Carrusel · Infografía · Reel · Video · Story · En vivo"],
     ["titulo", "Corto: aparece en la tarjeta al compartir."],
     ["texto", "El texto de la publicación."],
     ["hashtags", "Separados por espacios."],
-    ["imagen", "URL pública de la imagen o ruta dentro del sitio (static/imagenes/...). Vacío = tarjeta automática."],
+    ["imagen", "Una carpeta del sitio terminada en / (todas sus fotos forman el carrusel, en orden de nombre: 01.jpg, 02.jpg…), "
+               "o rutas/URL de imágenes separadas con |. Vacío = tarjeta automática."],
+    ["video", "Enlace de YouTube (normal, youtu.be o Shorts). Varios, separados con |."],
     ["enlace", "Opcional: enlace a la publicación real en Facebook cuando ya esté publicada."],
     ["estado", "borrador (no se muestra) · programado · publicado"],
     ["responsable", "Persona o cargo encargado."],
 ]:
     ayuda.append(linea)
 ayuda.column_dimensions["A"].width = 14
-ayuda.column_dimensions["B"].width = 100
+ayuda.column_dimensions["B"].width = 110
 for c in ayuda[1]:
     c.font = Font(bold=True)
-wb.save(RAIZ / "datos" / "plantilla-publicaciones.xlsx")
+wb.save(RAIZ / "datos" / "publicaciones.xlsx")
 print(len(filas), "publicaciones")
+for f in filas:
+    print(f["fecha"], f["formato"].ljust(10), f["imagen"])
