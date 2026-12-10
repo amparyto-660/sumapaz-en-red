@@ -147,7 +147,8 @@ function validar_(p) {
   }
   var videos = p.video ? p.video.split(/[|\s]+/).filter(String) : [];
   for (var j = 0; j < videos.length; j++) {
-    if (!/(youtu\.be\/|youtube\.com\/(watch\?|shorts\/|live\/|embed\/))/.test(videos[j])) return 'El video debe ser un enlace de YouTube.';
+    if (!/(youtu\.be\/|youtube\.com\/(watch\?|shorts\/|live\/|embed\/))/.test(videos[j]) &&
+        !/\.(mp4|m4v|mov|webm|3gp)(\?|$)/i.test(videos[j])) return 'El video debe ser un enlace de YouTube o un archivo MP4.';
   }
   if (p.enlace && !/^https?:\/\//.test(p.enlace)) return 'El enlace debe empezar por https://';
   return '';
