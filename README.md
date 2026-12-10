@@ -11,7 +11,9 @@ sitio se genera solo:
 - **`calendario.ics`** para suscribirse desde Google Calendar, Outlook o el celular.
 - **Widget** (`embed/`) para incrustar las próximas publicaciones en la web del colegio o en Google Sites.
 
-El sitio es estático y liviano (sin fuentes ni librerías externas), pensado para conexiones rurales lentas.
+El sitio es estático y liviano, pensado para conexiones rurales lentas: no carga librerías externas y usa la
+tipografía Atkinson Hyperlegible (Braille Institute, licencia OFL) alojada en el mismo sitio, unos 35 KB.
+Cumple las pautas WCAG 2.2 AA verificadas con axe: contraste, foco visible, botones de 44 px y nombres accesibles.
 
 ## Cómo funciona
 
@@ -33,7 +35,7 @@ tarjeta de 1200×630 por publicación con Pillow. Si Pillow no está disponible,
 | `datos/publicaciones.csv` | Calendario de noviembre de 2026 (punto de partida) |
 | `datos/plantilla-publicaciones.xlsx` | La misma información en Excel, con listas desplegables, para importar a Google Sheets |
 | `build.py` | Genera el sitio en `public/` |
-| `graficos.py` | Dibuja las tarjetas para compartir |
+| `graficos.py` | Dibuja las tarjetas para compartir y las piezas; comprueba que ningún texto se salga de su caja ni choque con otro elemento |
 | `static/` | Estilos, scripts, imágenes de las publicaciones y tarjetas por defecto |
 | `apps-script/Codigo.gs` | Conecta la hoja con el formulario y con la publicación automática |
 | `.github/workflows/publicar.yml` | Publicación en GitHub Pages |

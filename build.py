@@ -291,9 +291,13 @@ def preparar_imagenes(pubs, cfg):
                     aviso(f"{p['id']}: no pude abrir la imagen ({e}); se usa la tarjeta sin foto.")
                     fondo = None
             detalle = f"{fecha_larga(p['fecha'], con_anio=False).capitalize()} · {p['formato']}"
-            graficos.tarjeta_og(destino / f"{p['id']}.png", p["titulo"], detalle, l["nombre"], l["color"],
-                                f"{cfg['sitio']} · {cfg['institucion'].replace(' IED', '')}", fondo)
-            p["og_rel"] = f"og/{p['id']}.png"
+            try:
+                graficos.tarjeta_og(destino / f"{p['id']}.png", p["titulo"], detalle, l["nombre"], l["color"],
+                                    cfg.get("firma_corta") or cfg["sitio"], fondo)
+                p["og_rel"] = f"og/{p['id']}.png"
+            except graficos.Choque as e:
+                aviso(f"{p['id']}: la tarjeta no se pudo componer ({e}); se usa la de la línea.")
+                p["og_rel"] = f"static/og/{p['linea']}.png"
             p["og_dims"] = True
         else:
             p["og_dims"] = not img
@@ -304,9 +308,27 @@ def preparar_imagenes(pubs, cfg):
 
 # --------------------------------------------------------------------------- piezas HTML
 
+ICONOS = {
+    "calendario": '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    "copiar": '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+    "enlace": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    "compartir": '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="12" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="19" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4" stroke="currentColor" stroke-width="2"/></svg>',
+    "izq": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "der": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+}
+
+MONTANAS = ('<svg class="horizonte" viewBox="0 0 1200 90" preserveAspectRatio="none" aria-hidden="true">'
+            '<path d="M0 90V52l90-30 70 24 110-40 120 46 90-20 140 34 110-50 130 44 90-18 120 26 130-30v102z" fill="#98AFB4"/>'
+            '<path d="M0 90V66l120-18 100 22 140-30 110 30 150-22 120 24 140-28 110 22 110-12 100 16v40z" fill="#76987E"/>'
+            '<path d="M0 90V78l160-10 140 12 170-14 150 12 160-10 140 10 140-8 140 8v12z" fill="#46704F"/></svg>')
+
+MARCA = ('<svg class="marca-icono" viewBox="0 0 40 26" aria-hidden="true">'
+         '<path d="M0 26 11 8l7 10 9-18 13 26z" fill="#1E3A2C"/><path d="M0 26 14 15l7 7 9-10 10 14z" fill="#5B8C5A"/>'
+         '<circle cx="33" cy="5" r="3" fill="#E9B62B"/></svg>')
+
+
 def estilos_lineas(cfg):
-    reglas = [f".l-{k}{{--c:{v['color']}}}" for k, v in cfg["lineas"].items()]
-    return "<style>" + "".join(reglas) + "</style>"
+    return "<style>" + "".join(f".l-{k}{{--c:{v['color']}}}" for k, v in cfg["lineas"].items()) + "</style>"
 
 
 def cabeza(cfg, titulo, descripcion, url, imagen, raiz, tipo="website", extra="", dims=True):
@@ -335,8 +357,10 @@ def cabeza(cfg, titulo, descripcion, url, imagen, raiz, tipo="website", extra=""
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{esc(titulo)}">
 <meta name="twitter:description" content="{esc(descripcion)}">
-<meta name="theme-color" content="#1d5fa8">
+<meta name="theme-color" content="#1E3A2C">
 <link rel="icon" href="{raiz}static/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="{raiz}static/fuentes-web/atkinson-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{raiz}static/fuentes-web/atkinson-700.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{raiz}static/estilos.css">
 {estilos_lineas(cfg)}
 {extra}
@@ -345,29 +369,53 @@ def cabeza(cfg, titulo, descripcion, url, imagen, raiz, tipo="website", extra=""
 
 
 def encabezado(cfg, raiz):
-    return f"""<header class="sitio">
-  <a class="marca" href="{raiz}index.html">
-    <svg viewBox="0 0 64 40" aria-hidden="true"><path d="M0 40 L16 14 L26 28 L38 6 L64 40Z" fill="#2e7d32"/><path d="M0 40 L20 24 L30 34 L44 18 L64 40Z" fill="#7cb342"/></svg>
-    <span><strong>{esc(cfg['sitio'])}</strong><small>{esc(cfg['institucion'])} · {esc(cfg['lugar'])}</small></span>
-  </a>
+    return f"""<a class="saltar" href="#contenido">Saltar al contenido</a>
+<header class="sitio">
+  <div class="sitio-barra">
+    <a class="marca" href="{raiz}index.html">{MARCA}
+      <span class="marca-texto"><strong>{esc(cfg['sitio'])}</strong><span>{esc(cfg['institucion'])}</span></span>
+    </a>
+    <a class="boton boton-claro suscribir" href="{raiz}calendario.ics" aria-label="Suscribirse al calendario">{ICONOS['calendario']}<span>Suscribirse</span></a>
+  </div>
 </header>"""
 
 
 def pie(cfg, raiz):
-    fb = (f' · <a href="{esc(cfg["facebook_pagina"])}" rel="noopener">Página de Facebook</a>'
+    fb = (f'<li><a href="{esc(cfg["facebook_pagina"])}" rel="noopener">Página de Facebook del colegio</a></li>'
           if cfg.get("facebook_pagina") else "")
     return f"""<footer class="pie">
-  <p>{esc(cfg['lema'])}.</p>
-  <p><a href="{raiz}calendario.ics">Suscribirse al calendario</a> · <a href="{raiz}publicaciones.json">Datos (JSON)</a> · <a href="{raiz}embed/index.html">Widget</a>{fb} · <a href="{raiz}admin/index.html" rel="nofollow">Administrar</a></p>
+  {MONTANAS}
+  <div class="pie-contenido">
+    <p class="pie-lema"><strong>{esc(cfg['sitio'])}</strong>. {esc(cfg['lema'])}.</p>
+    <p>{esc(cfg['institucion'])}, {esc(cfg['lugar'])}.</p>
+    <ul class="pie-enlaces">
+      <li><a href="{raiz}calendario.ics">Agregar todo el calendario a Google Calendar u Outlook</a></li>
+      <li><a href="{raiz}embed/index.html">Mostrar las próximas publicaciones en otra página</a></li>
+      <li><a href="{raiz}publicaciones.json">Datos abiertos (JSON)</a></li>
+      {fb}
+      <li><a href="{raiz}admin/index.html" rel="nofollow">Administrar publicaciones</a></li>
+    </ul>
+  </div>
 </footer>"""
 
 
-def chip(p, raiz, cfg, compacto=False):
+def evento(p, cfg, raiz=""):
     l = cfg["lineas"][p["linea"]]
-    hora = "" if compacto else f'<span class="hora">{hora_12(p["hora"])}</span>'
-    return (f'<a class="chip l-{p["linea"]}" href="{raiz}p/{p["id"]}/index.html" data-linea="{p["linea"]}" '
-            f'data-formato="{esc(p["formato"])}" title="{esc(l["nombre"])} · {esc(p["formato"])} · {esc(p["titulo"])}">'
-            f'{hora}<span class="fmt">{esc(p["formato"])}</span> {esc(p["titulo"])}</a>')
+    return (f'<a class="evento l-{p["linea"]}" href="{raiz}p/{p["id"]}/index.html" data-linea="{p["linea"]}" '
+            f'data-formato="{esc(p["formato"])}">'
+            f'<span class="evento-meta">{hora_12(p["hora"])} · {esc(p["formato"])}</span>'
+            f'<span class="evento-titulo">{esc(p["titulo"])}</span>'
+            f'<span class="sr">, línea {esc(l["nombre"])}</span></a>')
+
+
+def tarjeta_lista(p, cfg, raiz=""):
+    l = cfg["lineas"][p["linea"]]
+    return (f'<li><a class="fila-evento l-{p["linea"]}" href="{raiz}p/{p["id"]}/index.html" data-linea="{p["linea"]}" '
+            f'data-formato="{esc(p["formato"])}">'
+            f'<span class="fila-hora">{hora_12(p["hora"])}</span>'
+            f'<span class="fila-cuerpo"><span class="fila-titulo">{esc(p["titulo"])}</span>'
+            f'<span class="fila-meta"><span class="punto"></span>{esc(l["nombre"])} <span class="sep">/</span> {esc(p["formato"])}</span></span>'
+            f'{ICONOS["der"]}</a></li>')
 
 
 def mes_html(anio, mes, pubs, cfg):
@@ -379,18 +427,39 @@ def mes_html(anio, mes, pubs, cfg):
     celdas = []
     for semana in semanas:
         for d in semana:
-            fuera = " fuera" if d.month != mes else ""
-            items = "".join(chip(p, "", cfg) for p in por_dia.get(d, [])) if d.month == mes else ""
-            celdas.append(f'<div class="dia{fuera}" data-fecha="{d.isoformat()}"><span class="num">{d.day}</span>{items}</div>')
-    lista = []
+            if d.month != mes:
+                celdas.append('<div class="dia fuera" aria-hidden="true"></div>')
+                continue
+            items = por_dia.get(d, [])
+            finde = " finde" if d.weekday() >= 5 else ""
+            etiqueta = f"{fecha_larga(d, con_anio=False)}: " + (
+                f"{len(items)} publicación" + ("es" if len(items) != 1 else "") if items else "sin publicaciones")
+            numero = (f'<a class="num" href="#d-{d.isoformat()}" aria-label="{esc(etiqueta)}">{d.day}</a>' if items
+                      else f'<span class="num" aria-label="{esc(etiqueta)}">{d.day}</span>')
+            puntos = "".join(f'<span class="punto l-{p["linea"]}" data-linea="{p["linea"]}" data-formato="{esc(p["formato"])}"></span>'
+                             for p in items[:4])
+            eventos = "".join(f"<li>{evento(p, cfg)}</li>" for p in items)
+            celdas.append(f'<div class="dia{finde}" data-fecha="{d.isoformat()}">{numero}'
+                          f'<span class="puntos" aria-hidden="true">{puntos}</span>'
+                          f'<ul class="eventos">{eventos}</ul></div>')
+    cab = "".join(f'<div class="cab{" finde" if i >= 5 else ""}" aria-hidden="true"><span class="largo">{d}</span><span class="corto">{d[:3]}</span></div>'
+                  for i, d in enumerate(DIAS))
+    grupos = []
     for d in sorted(k for k in por_dia if k.month == mes and k.year == anio):
-        items = "".join(f"<li>{chip(p, '', cfg)}</li>" for p in por_dia[d])
-        lista.append(f'<li class="grupo" data-fecha="{d.isoformat()}"><h3>{fecha_larga(d, con_anio=False).capitalize()}</h3><ul>{items}</ul></li>')
-    cab = "".join(f"<div class=\"cab\">{d[:3]}</div>" for d in DIAS)
-    return f"""<section class="mes" data-mes="{anio}-{mes:02d}" hidden>
-  <h2>{MESES[mes - 1].capitalize()} de {anio}</h2>
-  <div class="rejilla">{cab}{''.join(celdas)}</div>
-  <ol class="lista">{''.join(lista)}</ol>
+        items = "".join(tarjeta_lista(p, cfg) for p in por_dia[d])
+        grupos.append(f'<section class="dia-lista" id="d-{d.isoformat()}" data-fecha="{d.isoformat()}">'
+                      f'<h3><span class="dl-num">{d.day}</span><span class="dl-dia">{DIAS[d.weekday()]}</span></h3>'
+                      f'<ul>{items}</ul></section>')
+    del_mes = [p for p in pubs if p["fecha"].year == anio and p["fecha"].month == mes]
+    vivos = sum(1 for p in del_mes if sin_tildes(p["formato"]) == "en vivo")
+    resumen = f"{len(del_mes)} publicaciones" + (f", {vivos} transmisiones en vivo" if vivos else "")
+    return f"""<section class="mes" data-mes="{anio}-{mes:02d}" data-nombre="{MESES[mes - 1].capitalize()}" data-anio="{anio}" data-resumen="{esc(resumen)}" hidden>
+  <h2 class="sr">{MESES[mes - 1].capitalize()} de {anio}</h2>
+  <div class="tablero">
+    <div class="rejilla">{cab}{''.join(celdas)}</div>
+  </div>
+  <div class="agenda">{''.join(grupos)}</div>
+  <p class="sin-resultados" hidden>No hay publicaciones con estos filtros. <button type="button" class="enlace limpiar">Mostrar todas</button></p>
 </section>"""
 
 
@@ -398,36 +467,63 @@ def mes_html(anio, mes, pubs, cfg):
 
 def pagina_inicio(pubs, cfg):
     meses = sorted({(p["fecha"].year, p["fecha"].month) for p in pubs})
+    cuenta = {k: sum(1 for p in pubs if p["linea"] == k) for k in cfg["lineas"]}
     filtros = "".join(
-        f'<button type="button" class="filtro l-{k}" aria-pressed="true" data-linea="{k}" title="{esc(l["descripcion"])}">{esc(l["nombre"])}</button>'
+        f'<button type="button" class="filtro l-{k}" aria-pressed="true" data-linea="{k}">'
+        f'<span class="punto"></span>{esc(l["nombre"])}<span class="cuenta" aria-hidden="true">{cuenta[k]}</span></button>'
         for k, l in cfg["lineas"].items())
     opciones = "".join(f'<option>{esc(f)}</option>' for f in cfg.get("formatos", []))
     secciones = "".join(mes_html(a, m, pubs, cfg) for a, m in meses) or "<p>Aún no hay publicaciones.</p>"
-    leyenda = "".join(f'<li class="l-{k}"><strong>{esc(l["nombre"])}</strong> {esc(l["descripcion"])}</li>'
+    leyenda = "".join(f'<li class="l-{k}"><span class="punto"></span><span><strong>{esc(l["nombre"])}.</strong> '
+                      f'{esc(l["descripcion"].split(": ", 1)[-1].capitalize())}</span></li>'
                       for k, l in cfg["lineas"].items())
+    datos = json.dumps([{"id": p["id"], "f": p["fecha"].isoformat(), "h": p["hora"], "t": p["titulo"],
+                         "l": p["linea"], "fo": p["formato"]} for p in pubs], ensure_ascii=False)
+    primero = meses[0] if meses else (date.today().year, date.today().month)
     url = f"{cfg['url_base']}/"
     desc = f"Calendario editorial de {cfg['institucion']}: agenda escolar, aprendizajes, territorio, familias y momentos que dejan huella."
     og = f"{cfg['url_base']}/static/og/portada.png"
-    return (cabeza(cfg, f"{cfg['sitio']} · Calendario editorial", desc, url, og, "") + f"""<body>
+    return (cabeza(cfg, f"{cfg['sitio']}: calendario editorial", desc, url, og, "") + f"""<body>
 {encabezado(cfg, "")}
-<main class="ancho">
-  <div class="intro">
-    <h1>Calendario editorial</h1>
-    <p>{esc(cfg['lema'])}. Toca una publicación para verla completa y compartirla en cualquier red social.</p>
-  </div>
-  <div class="controles">
-    <div class="nav-mes">
-      <button type="button" id="anterior" aria-label="Mes anterior">‹</button>
-      <span id="mes-actual" aria-live="polite"></span>
-      <button type="button" id="siguiente" aria-label="Mes siguiente">›</button>
+<main id="contenido">
+  <section class="portada">
+    <div class="ancho portada-grid">
+      <div class="portada-mes">
+        <p class="portada-intro">Lo que el colegio publica en Facebook, día por día.</p>
+        <h1 id="titulo-mes"><span class="mes-nombre">{MESES[primero[1] - 1].capitalize()}</span> <span class="mes-anio">{primero[0]}</span></h1>
+        <div class="nav-mes">
+          <button type="button" class="boton-icono" id="anterior" aria-label="Mes anterior">{ICONOS['izq']}</button>
+          <button type="button" class="boton-icono" id="siguiente" aria-label="Mes siguiente">{ICONOS['der']}</button>
+          <p class="mes-resumen" aria-live="polite"></p>
+        </div>
+      </div>
+      <aside class="proximo" aria-labelledby="proximo-titulo">
+        <h2 id="proximo-titulo">Lo próximo</h2>
+        <ol class="proximo-lista"></ol>
+      </aside>
     </div>
-    <div class="filtros" role="group" aria-label="Filtrar por línea">{filtros}</div>
-    <label class="formato">Formato <select id="formato"><option value="">Todos</option>{opciones}</select></label>
+    {MONTANAS}
+  </section>
+  <div class="ancho">
+    <div class="controles" role="group" aria-label="Filtrar publicaciones">
+      <div class="filtros">{filtros}</div>
+      <div class="controles-der">
+        <label class="campo-formato">Formato <select id="formato"><option value="">Todos</option>{opciones}</select></label>
+        <div class="vista" role="group" aria-label="Vista">
+          <button type="button" data-vista="calendario" aria-pressed="true">Calendario</button>
+          <button type="button" data-vista="lista" aria-pressed="false">Lista</button>
+        </div>
+      </div>
+    </div>
+    {secciones}
+    <section class="leyenda" aria-labelledby="leyenda-titulo">
+      <h2 id="leyenda-titulo">Las cinco líneas de comunicación</h2>
+      <ul>{leyenda}</ul>
+    </section>
   </div>
-  {secciones}
-  <details class="leyenda"><summary>Líneas de comunicación</summary><ul>{leyenda}</ul></details>
 </main>
 {pie(cfg, "")}
+<script type="application/json" id="datos">{datos}</script>
 <script src="static/app.js" defer></script>
 </body>
 </html>
@@ -444,59 +540,88 @@ def pagina_pub(p, anterior, siguiente, cfg):
     l = cfg["lineas"][p["linea"]]
     raiz = "../../"
     url = f"{cfg['url_base']}/p/{p['id']}/"
-    desc = recortar(f"{fecha_larga(p['fecha'], con_anio=False).capitalize()} · {p['texto']}", 200)
-    titulo = f"{p['titulo']} · {cfg['sitio']}"
+    desc = recortar(f"{fecha_larga(p['fecha'], con_anio=False).capitalize()}. {p['texto']}", 200)
+    titulo = f"{p['titulo']} | {cfg['sitio']}"
+
     def fuente_img(x):
         return x if x.startswith("http") else raiz + x.lstrip("/")
+
     if len(p["imagenes"]) > 1:
-        fotos = "".join(f'<img src="{esc(fuente_img(x))}" alt="{esc(p["titulo"])} ({i} de {len(p["imagenes"])})" loading="lazy">'
+        n = len(p["imagenes"])
+        fotos = "".join(f'<li class="diapo" aria-roledescription="diapositiva" aria-label="{i} de {n}">'
+                        f'<img src="{esc(fuente_img(x))}" alt="{esc(p["titulo"])}, imagen {i} de {n}" '
+                        f'loading="{"eager" if i == 1 else "lazy"}"></li>'
                         for i, x in enumerate(p["imagenes"], 1))
-        img = (f'<div class="galeria" tabindex="0" aria-label="Carrusel de {len(p["imagenes"])} imágenes">{fotos}</div>'
-               f'<p class="ayuda-galeria">Desliza para ver las {len(p["imagenes"])} imágenes →</p>')
+        puntos = "".join(f'<button type="button" class="carrusel-punto" aria-label="Ver imagen {i}" '
+                         f'aria-current="{"true" if i == 1 else "false"}" data-i="{i - 1}"></button>' for i in range(1, n + 1))
+        media = (f'<div class="carrusel" aria-roledescription="carrusel" aria-label="Imágenes de la publicación">'
+                 f'<ul class="carrusel-pista" tabindex="0">{fotos}</ul>'
+                 f'<div class="carrusel-controles">'
+                 f'<button type="button" class="boton-icono carrusel-ant" aria-label="Imagen anterior">{ICONOS["izq"]}</button>'
+                 f'<span class="carrusel-contador" aria-live="polite">1 de {n}</span>'
+                 f'<div class="carrusel-puntos">{puntos}</div>'
+                 f'<button type="button" class="boton-icono carrusel-sig" aria-label="Imagen siguiente">{ICONOS["der"]}</button>'
+                 f'</div></div>')
     elif p["imagen"]:
-        img = f'<img class="foto" src="{esc(fuente_img(p["imagen"]))}" alt="{esc(p["titulo"])}" loading="lazy">'
+        media = f'<figure class="foto"><img src="{esc(fuente_img(p["imagen"]))}" alt="{esc(p["titulo"])}"></figure>'
     else:
-        img = f'<img class="foto tarjeta" src="{raiz}{esc(p["og_rel"])}" alt="" loading="lazy">'
-    etiquetas = " ".join(f'<span class="tag">{esc(t)}</span>' for t in p["hashtags"])
-    fb = (f'<p><a class="boton secundario" href="{esc(p["enlace"])}" rel="noopener">Ver la publicación en Facebook</a></p>'
-          if p["enlace"] else "")
-    texto_compartir = f"{p['titulo']} — {cfg['sitio']}"
-    nav = '<nav class="vecinos">'
-    nav += (f'<a href="{raiz}p/{anterior["id"]}/index.html">‹ {esc(recortar(anterior["titulo"], 40))}</a>'
-            if anterior else "<span></span>")
-    nav += (f'<a href="{raiz}p/{siguiente["id"]}/index.html">{esc(recortar(siguiente["titulo"], 40))} ›</a>'
-            if siguiente else "<span></span>")
-    nav += "</nav>"
+        media = f'<figure class="foto tarjeta"><img src="{raiz}{esc(p["og_rel"])}" alt=""></figure>'
+
+    etiquetas = "".join(f'<li>{esc(t)}</li>' for t in p["hashtags"])
+    texto_fb = p["texto"] + ("\n\n" + " ".join(p["hashtags"]) if p["hashtags"] else "")
+    fb_real = (f'<a class="boton boton-claro" href="{esc(p["enlace"])}" rel="noopener">Ver en Facebook</a>'
+               if p["enlace"] else "")
     q = urllib.parse.quote
+    compartir_txt = f"{p['titulo']}: {cfg['sitio']}"
+
+    def vecino(v, clase, rotulo):
+        if not v:
+            return '<span></span>'
+        return (f'<a class="vecino {clase} l-{v["linea"]}" href="{raiz}p/{v["id"]}/index.html">'
+                f'<span class="vecino-rotulo">{rotulo}</span>'
+                f'<span class="vecino-fecha">{fecha_larga(v["fecha"], con_anio=False).capitalize()}</span>'
+                f'<span class="vecino-titulo">{esc(v["titulo"])}</span></a>')
+
     return (cabeza(cfg, titulo, desc, url, p["og_abs"], raiz, "article",
                    f'<meta property="article:published_time" content="{p["inicio_iso"]}">'
                    f'<meta property="article:section" content="{esc(l["nombre"])}">', p["og_dims"]) + f"""<body>
 {encabezado(cfg, raiz)}
-<main class="ancho estrecho">
-  <p class="migas"><a href="{raiz}index.html#{p['fecha'].strftime('%Y-%m')}">← Volver al calendario</a></p>
+<main id="contenido" class="ancho">
+  <nav class="migas" aria-label="Ruta"><a href="{raiz}index.html#{p['fecha'].strftime('%Y-%m')}">{ICONOS['izq']}{MESES[p['fecha'].month - 1].capitalize()} de {p['fecha'].year}</a></nav>
   <article class="pub l-{p['linea']}">
-    <p class="meta"><span class="insignia">{esc(l['nombre'])}</span> <span>{esc(p['formato'])}</span></p>
-    <h1>{esc(p['titulo'])}</h1>
-    <p class="cuando"><time datetime="{p['inicio_iso']}">{fecha_larga(p['fecha']).capitalize()} · {hora_12(p['hora'])}</time></p>
-    {img}
-    <div class="texto">{parrafos(p['texto'])}</div>
-    <p class="tags">{etiquetas}</p>
-    {fb}
-    <section class="compartir" aria-label="Compartir">
-      <h2>Compartir</h2>
-      <div class="botones" data-url="{esc(url)}" data-texto="{esc(texto_compartir)}">
-        <a class="red fb" href="https://www.facebook.com/sharer/sharer.php?u={q(url)}" target="_blank" rel="noopener">Facebook</a>
-        <a class="red wa" href="https://wa.me/?text={q(texto_compartir + ' ' + url)}" target="_blank" rel="noopener">WhatsApp</a>
-        <a class="red x" href="https://twitter.com/intent/tweet?text={q(texto_compartir)}&amp;url={q(url)}" target="_blank" rel="noopener">X</a>
-        <a class="red li" href="https://www.linkedin.com/sharing/share-offsite/?url={q(url)}" target="_blank" rel="noopener">LinkedIn</a>
-        <a class="red tg" href="https://t.me/share/url?url={q(url)}&amp;text={q(texto_compartir)}" target="_blank" rel="noopener">Telegram</a>
-        <button type="button" class="red copiar">Copiar enlace</button>
-        <button type="button" class="red nativo" hidden>Más…</button>
+    <div class="pub-media">{media}</div>
+    <div class="pub-cuerpo">
+      <p class="pub-linea"><span class="pastilla"><span class="punto"></span>{esc(l['nombre'])}</span><span class="pub-formato">{esc(p['formato'])}</span></p>
+      <h1>{esc(p['titulo'])}</h1>
+      <div class="cuando">
+        <span class="fecha-tile" aria-hidden="true"><span class="ft-dia">{p['fecha'].day}</span><span class="ft-mes">{MESES[p['fecha'].month - 1][:3]}</span></span>
+        <p><time datetime="{p['inicio_iso']}"><strong>{fecha_larga(p['fecha']).capitalize()}</strong><span>{hora_12(p['hora'])}</span></time></p>
       </div>
-      <p class="extra"><a href="evento.ics" download>Agregar a mi calendario</a></p>
-    </section>
+      <div class="texto">{parrafos(p['texto'])}</div>
+      <ul class="tags" aria-label="Hashtags">{etiquetas}</ul>
+      <div class="acciones">
+        <button type="button" class="boton boton-principal copiar-texto">{ICONOS['copiar']}<span>Copiar texto para Facebook</span></button>
+        <a class="boton boton-claro" href="evento.ics" download>{ICONOS['calendario']}<span>Agregar a mi calendario</span></a>
+        {fb_real}
+      </div>
+      <p class="estado-copia" role="status"></p>
+      <textarea class="texto-facebook" hidden>{esc(texto_fb)}</textarea>
+      <section class="compartir" aria-labelledby="compartir-titulo" data-url="{esc(url)}" data-texto="{esc(compartir_txt)}">
+        <h2 id="compartir-titulo">Compartir el enlace</h2>
+        <p>Al pegarlo en cualquier red aparece una tarjeta con la imagen, el título y la fecha.</p>
+        <div class="redes">
+          <a class="red" href="https://www.facebook.com/sharer/sharer.php?u={q(url)}" target="_blank" rel="noopener">Facebook</a>
+          <a class="red" href="https://wa.me/?text={q(compartir_txt + ' ' + url)}" target="_blank" rel="noopener">WhatsApp</a>
+          <a class="red" href="https://t.me/share/url?url={q(url)}&amp;text={q(compartir_txt)}" target="_blank" rel="noopener">Telegram</a>
+          <a class="red" href="https://twitter.com/intent/tweet?text={q(compartir_txt)}&amp;url={q(url)}" target="_blank" rel="noopener">X</a>
+          <a class="red" href="https://www.linkedin.com/sharing/share-offsite/?url={q(url)}" target="_blank" rel="noopener">LinkedIn</a>
+          <button type="button" class="red copiar-enlace">{ICONOS['enlace']}<span>Copiar enlace</span></button>
+          <button type="button" class="red nativo" hidden>{ICONOS['compartir']}<span>Más opciones</span></button>
+        </div>
+      </section>
+    </div>
   </article>
-  {nav}
+  <nav class="vecinos" aria-label="Otras publicaciones">{vecino(anterior, 'ant', 'Anterior')}{vecino(siguiente, 'sig', 'Siguiente')}</nav>
 </main>
 {pie(cfg, raiz)}
 <script src="{raiz}static/app.js" defer></script>
@@ -509,18 +634,19 @@ def pagina_embed(pubs, cfg):
     items = "".join(
         f'<li class="l-{p["linea"]}" data-fecha="{p["fecha"].isoformat()}" data-linea="{p["linea"]}">'
         f'<a href="../p/{p["id"]}/index.html" target="_blank" rel="noopener">'
-        f'<span class="f">{p["fecha"].day} {MESES[p["fecha"].month - 1][:3]} · {hora_12(p["hora"])}</span>'
-        f'<strong>{esc(p["titulo"])}</strong><span class="t">{esc(cfg["lineas"][p["linea"]]["nombre"])} · {esc(p["formato"])}</span></a></li>'
+        f'<span class="fecha-tile pequeña" aria-hidden="true"><span class="ft-dia">{p["fecha"].day}</span><span class="ft-mes">{MESES[p["fecha"].month - 1][:3]}</span></span>'
+        f'<span class="emb-cuerpo"><strong>{esc(p["titulo"])}</strong>'
+        f'<span>{hora_12(p["hora"])} / {esc(cfg["lineas"][p["linea"]]["nombre"])} / {esc(p["formato"])}</span></span></a></li>'
         for p in pubs)
     return f"""<!DOCTYPE html>
 <html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Próximas publicaciones · {esc(cfg['sitio'])}</title><meta name="robots" content="noindex">
+<title>Próximas publicaciones | {esc(cfg['sitio'])}</title><meta name="robots" content="noindex">
 <link rel="stylesheet" href="../static/estilos.css">{estilos_lineas(cfg)}</head>
 <body class="embed">
-<h1>{esc(cfg['sitio'])}: próximas publicaciones</h1>
+<h1>{MARCA}<span>Próximas publicaciones</span></h1>
 <ul id="proximas">{items}</ul>
-<p class="vacio" hidden>No hay publicaciones próximas.</p>
-<p class="mas"><a href="../index.html" target="_blank" rel="noopener">Ver el calendario completo</a></p>
+<p class="vacio" hidden>No hay publicaciones próximas por ahora.</p>
+<p class="mas"><a href="../index.html" target="_blank" rel="noopener">Ver el calendario completo de {esc(cfg['sitio'])}</a></p>
 <script src="../static/embed.js" defer></script>
 </body></html>
 """
@@ -530,28 +656,24 @@ def pagina_admin(cfg):
     lineas = "".join(f'<option value="{k}">{esc(l["nombre"])}</option>' for k, l in cfg["lineas"].items())
     formatos = "".join(f"<option>{esc(f)}</option>" for f in cfg.get("formatos", []))
     conf = json.dumps({"api": cfg["apps_script_url"], "lineas": cfg["lineas"]}, ensure_ascii=False)
-    return f"""<!DOCTYPE html>
-<html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Administrar · {esc(cfg['sitio'])}</title><meta name="robots" content="noindex, nofollow">
-<link rel="icon" href="../static/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../static/estilos.css">{estilos_lineas(cfg)}</head>
-<body>
+    return (cabeza(cfg, f"Administrar | {cfg['sitio']}", "", cfg["url_base"] + "/admin/", "", "../",
+                   extra='<meta name="robots" content="noindex, nofollow">') + f"""<body>
 {encabezado(cfg, "../")}
-<main class="ancho admin">
+<main id="contenido" class="ancho admin">
   <h1>Administrar publicaciones</h1>
-  <p id="sin-api" class="alerta" hidden>Falta conectar la hoja: escribe la dirección del Apps Script en <code>apps_script_url</code> (config.json) o en la variable <code>APPS_SCRIPT_URL</code> y vuelve a publicar el sitio.</p>
+  <p id="sin-api" class="alerta" hidden>Falta conectar la hoja de Google: escribe la dirección del Apps Script en <code>apps_script_url</code> (config.json) o en la variable <code>APPS_SCRIPT_URL</code> y vuelve a publicar el sitio. Los pasos están en el README.</p>
   <form id="acceso" class="tarjeta">
     <label>Clave de administración <input type="password" id="clave" autocomplete="current-password" required></label>
-    <button class="boton">Entrar</button>
+    <button class="boton boton-principal">Entrar</button>
     <p class="estado" role="status"></p>
   </form>
   <div id="panel" hidden>
-    <div class="barra"><button type="button" class="boton" id="nueva">+ Nueva publicación</button>
-      <button type="button" class="boton secundario" id="recargar">Recargar</button>
-      <button type="button" class="boton secundario" id="salir">Salir</button></div>
+    <div class="barra"><button type="button" class="boton boton-principal" id="nueva">Nueva publicación</button>
+      <button type="button" class="boton boton-claro" id="recargar">Recargar</button>
+      <button type="button" class="boton boton-claro" id="salir">Salir</button></div>
     <p class="estado global" role="status"></p>
     <div class="columnas">
-      <section><h2>Publicaciones</h2><input type="search" id="buscar" placeholder="Buscar…"><ul id="listado" class="listado"></ul></section>
+      <section><h2>Publicaciones</h2><label class="sr" for="buscar">Buscar</label><input type="search" id="buscar" placeholder="Buscar por título, texto o fecha"><ul id="listado" class="listado"></ul></section>
       <section>
         <h2 id="titulo-form">Nueva publicación</h2>
         <form id="editor" class="tarjeta">
@@ -563,12 +685,12 @@ def pagina_admin(cfg):
           <label>Título <input name="titulo" maxlength="90" required></label>
           <label>Texto <textarea name="texto" rows="7" required></textarea><small class="contador"></small></label>
           <label>Hashtags <input name="hashtags" placeholder="#SumapazEnRed #EducaciónRural"></label>
-          <label>Imagen (URL pública o ruta del sitio; para un carrusel, separe varias con |) <input name="imagen" placeholder="https://… o static/imagenes/…"></label>
-          <label>Enlace de la publicación en Facebook (cuando ya esté publicada) <input name="enlace" type="url"></label>
+          <label>Imagen: URL pública o ruta del sitio (para un carrusel, separa varias con |) <input name="imagen" placeholder="https://… o static/imagenes/…"></label>
+          <label>Enlace a la publicación en Facebook, cuando ya esté publicada <input name="enlace" type="url"></label>
           <div class="fila"><label>Estado <select name="estado"><option>programado</option><option>publicado</option><option>borrador</option></select></label>
             <label>Responsable <input name="responsable"></label></div>
-          <div class="barra"><button class="boton">Guardar</button>
-            <button type="button" class="boton peligro" id="eliminar" hidden>Eliminar</button></div>
+          <div class="barra"><button class="boton boton-principal">Guardar</button>
+            <button type="button" class="boton boton-peligro" id="eliminar" hidden>Eliminar</button></div>
           <p class="estado" role="status"></p>
         </form>
       </section>
@@ -578,7 +700,7 @@ def pagina_admin(cfg):
 <script>window.CONFIG = {conf};</script>
 <script src="../static/admin.js" defer></script>
 </body></html>
-"""
+""")
 
 
 def ics_texto(t):

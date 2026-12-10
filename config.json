@@ -9,12 +9,41 @@
   "apps_script_url": "",
   "facebook_pagina": "",
   "duracion_minutos": 30,
+  "firma_corta": "Sumapaz en Red · Gimnasio del Campo",
   "lineas": {
-    "agenda": {"nombre": "Agenda", "descripcion": "Escuela informa: fechas, reuniones y recordatorios", "color": "#1d5fa8"},
-    "aprendemos": {"nombre": "Aprendemos", "descripcion": "Así aprendemos en Sumapaz: proyectos y experiencias de aula", "color": "#9c6b00"},
-    "territorio": {"nombre": "Somos Sumapaz", "descripcion": "Identidad y territorio: cultura campesina y páramo", "color": "#2e7d32"},
-    "familias": {"nombre": "Familias", "descripcion": "Familias que participan: matrículas, convivencia y escuela de padres", "color": "#c2500c"},
-    "momentos": {"nombre": "Momentos", "descripcion": "Momentos que dejan huella: celebraciones y logros", "color": "#7b3fa0"}
+    "agenda": {
+      "nombre": "Agenda",
+      "descripcion": "Escuela informa: fechas, reuniones y recordatorios",
+      "color": "#23597E"
+    },
+    "aprendemos": {
+      "nombre": "Aprendemos",
+      "descripcion": "Así aprendemos en Sumapaz: proyectos y experiencias de aula",
+      "color": "#7E5B00"
+    },
+    "territorio": {
+      "nombre": "Somos Sumapaz",
+      "descripcion": "Identidad y territorio: cultura campesina y páramo",
+      "color": "#2D6638"
+    },
+    "familias": {
+      "nombre": "Familias",
+      "descripcion": "Familias que participan: matrículas, convivencia y escuela de padres",
+      "color": "#AD4519"
+    },
+    "momentos": {
+      "nombre": "Momentos",
+      "descripcion": "Momentos que dejan huella: celebraciones y logros",
+      "color": "#6B3F8F"
+    }
   },
-  "formatos": ["Foto", "Carrusel", "Infografía", "Reel", "Video", "Story", "En vivo"]
+  "formatos": [
+    "Foto",
+    "Carrusel",
+    "Infografía",
+    "Reel",
+    "Video",
+    "Story",
+    "En vivo"
+  ]
 }
