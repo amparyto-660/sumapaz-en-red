@@ -184,6 +184,26 @@
     });
   });
 
+  // ----- video propio (MP4): se descarga solo al tocarlo
+  $$('.video[data-src]').forEach(function (v) {
+    var enlace = $('.video-enlace', v);
+    enlace.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      var video = document.createElement('video');
+      video.controls = true;
+      video.playsInline = true;
+      video.setAttribute('playsinline', '');
+      video.preload = 'auto';
+      if (v.dataset.poster) video.poster = v.dataset.poster;
+      video.src = v.dataset.src;
+      video.setAttribute('aria-label', 'Video: ' + (v.dataset.titulo || 'publicación'));
+      v.replaceChild(video, enlace);
+      var intento = video.play();
+      if (intento && intento.catch) intento.catch(function () {});
+      video.focus();
+    });
+  });
+
   // ----- mapa: se carga solo si la persona lo pide
   $$('.mapa[data-src]').forEach(function (m) {
     var b = $('.mapa-cargar', m);

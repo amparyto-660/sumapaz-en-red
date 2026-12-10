@@ -337,6 +337,10 @@ body.embed { min-height: 100vh; }
 .video-rotulo { position: absolute; left: .75rem; bottom: .75rem; background: rgb(30 58 44 / .88); padding: .3rem .7rem;
   border-radius: 999px; font-weight: 700; font-size: var(--t-1); }
 .video-enlace:hover .video-play rect, .video-enlace:focus-visible .video-play rect { fill-opacity: 1; }
+/* videos propios (MP4, p. ej. de WhatsApp): se descargan solo al tocarlos */
+.video-archivo .video-enlace img, .video video { object-fit: contain; }
+.video video { position: absolute; inset: 0; width: 100%; height: 100%; background: #0f1d16; }
+.video-vertical { width: 100%; max-width: calc(min(78vh, 720px) * var(--r, .5625)); margin-inline: auto; }
 .pub-media > * + .carrusel, .pub-media > * + .foto { margin-top: .25rem; }
 
 /* ---------- dónde estamos */
