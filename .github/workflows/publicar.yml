@@ -1,0 +1,51 @@
+# Publica el calendario en GitHub Pages.
+# Se ejecuta al subir cambios, cuando el Apps Script avisa (repository_dispatch),
+# a mano desde la pestaña Actions y cada hora como respaldo.
+name: Publicar calendario
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  repository_dispatch:
+    types: [actualizar-calendario]
+  schedule:
+    - cron: "23 * * * *"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  construir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Generar el sitio
+        run: python build.py
+        env:
+          URL_BASE: ${{ vars.URL_BASE }}
+          FUENTE_DATOS: ${{ vars.FUENTE_DATOS }}
+          APPS_SCRIPT_URL: ${{ vars.APPS_SCRIPT_URL }}
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+
+  publicar:
+    needs: construir
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.despliegue.outputs.page_url }}
+    steps:
+      - id: despliegue
+        uses: actions/deploy-pages@v4
