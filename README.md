@@ -105,7 +105,7 @@ directo para subir sus fotos. Se actualiza cada vez que se publica el sitio.
 1. Cada publicación tiene su carpeta en `static/imagenes/`, por ejemplo
    `static/imagenes/11-18-cosecha-saberes/`. La ruta está en la columna **imagen** de la hoja.
 2. En GitHub abre la carpeta (o usa el enlace de `/admin/contenido.html`), pulsa
-   **Add file → Upload files**, arrastra las fotos y pulsa **Commit changes**.
+   **Add file → Upload files**, arrastra las fotos (y los videos MP4, si hay) y pulsa **Commit changes**.
 3. Las fotos salen en orden de nombre: llámalas `01.jpg`, `02.jpg`, `03.jpg`… La primera es la portada
    y la imagen que se ve al compartir el enlace.
 4. Un **Carrusel** necesita al menos 2 fotos; **Foto**, **Infografía** y **Story**, al menos 1.
@@ -128,6 +128,22 @@ Las carpetas de Google Drive no funcionan: Drive no entrega las fotos con una di
 La página de la publicación muestra la miniatura del video y solo lo carga cuando alguien pulsa
 reproducir, para no gastar datos. Si la publicación no tiene fotos, la miniatura del video se usa
 como imagen al compartir.
+
+### Videos cortos de WhatsApp (MP4)
+
+1. Descarga el video de WhatsApp al celular o al computador. Queda como `VID-…-WA….mp4`.
+2. Súbelo a la **misma carpeta de la publicación**, junto a sus fotos (el enlace «Subir fotos y videos a…» de
+   `/admin/contenido.html` lleva a esa carpeta). No hace falta escribir nada en la hoja: el sitio lo encuentra solo.
+3. Cada video debe pesar menos de **25 MB**, el límite de GitHub para subir archivos desde el navegador. Un video de
+   WhatsApp de un minuto suele pesar menos. Para videos más largos, usa YouTube.
+
+Al publicar, el sitio prepara el video para el celular: lo deja en MP4 (H.264), hace que empiece a reproducirse
+mientras descarga, lo reduce a 1280 px si es más grande y toma una imagen del propio video como portada. Los
+videos de iPhone (`.mov`) se convierten a MP4. La página muestra la portada con la duración y el peso, y el video
+solo se descarga cuando alguien pulsa reproducir. Si la publicación no tiene fotos, la portada del video es la
+imagen que se ve al compartir el enlace.
+
+Un **Reel** o un **Video** queda completo con un enlace de YouTube o con un MP4 en su carpeta.
 
 ### Ubicación del colegio
 

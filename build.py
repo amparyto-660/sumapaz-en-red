@@ -26,6 +26,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import unicodedata
 import urllib.parse
@@ -45,6 +46,7 @@ SALIDA = RAIZ / "public"
 COLUMNAS = ["id", "fecha", "hora", "linea", "formato", "titulo", "texto", "hashtags",
             "imagen", "video", "enlace", "estado", "responsable"]
 EXT_IMG = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+EXT_VID = {".mp4", ".m4v", ".mov", ".webm", ".3gp"}   # p. ej. los videos descargados de WhatsApp
 YOUTUBE = re.compile(r"(?:youtu\.be/|youtube(?:-nocookie)?\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/))([A-Za-z0-9_-]{11})")
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
@@ -217,38 +219,52 @@ def orden_natural(ruta):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", ruta.name)]
 
 
+def es_video(v):
+    return Path(urllib.parse.urlparse(v).path).suffix.lower() in EXT_VID
+
+
 def expandir_imagenes(valores, pid):
-    """Cada valor puede ser una URL, un archivo del sitio o una carpeta (sus fotos, en orden de nombre)."""
-    lista, carpetas = [], []
+    """Cada valor puede ser una URL, un archivo del sitio o una carpeta.
+    De una carpeta se toman sus fotos y sus videos MP4, en orden de nombre."""
+    lista, carpetas, videos = [], [], []
     for v in valores:
         if v.startswith("http"):
-            lista.append(v)
+            (videos if es_video(v) else lista).append(v)
             continue
         rel = v.strip().lstrip("/").replace("\\", "/")
         ruta = RAIZ / rel
         if rel.endswith("/") or ruta.is_dir():
-            carpetas.append(rel.rstrip("/") + "/")
+            base = rel.rstrip("/")
+            carpetas.append(base + "/")
             if ruta.is_dir():
-                fotos = sorted((x for x in ruta.iterdir() if x.suffix.lower() in EXT_IMG and not x.name.startswith(".")),
-                               key=orden_natural)
-                lista += [f"{rel.rstrip('/')}/{x.name}" for x in fotos]
+                archivos = sorted((x for x in ruta.iterdir() if x.is_file() and not x.name.startswith(".")),
+                                  key=orden_natural)
+                lista += [f"{base}/{x.name}" for x in archivos if x.suffix.lower() in EXT_IMG]
+                videos += [f"{base}/{x.name}" for x in archivos if x.suffix.lower() in EXT_VID]
             continue
         if ruta.is_file():
-            lista.append(rel)
+            (videos if es_video(rel) else lista).append(rel)
         else:
             aviso(f"{pid}: no encuentro la imagen «{v}».")
-    return lista, carpetas
+    return lista, carpetas, videos
 
 
 def videos_de(texto, pid):
-    videos = []
+    """Columna «video»: enlaces de YouTube y, también, rutas o URL de archivos MP4."""
+    youtube, archivos = [], []
     for v in [x.strip() for x in re.split(r"[\s|]+", texto or "") if x.strip()]:
         m = YOUTUBE.search(v)
         if m:
-            videos.append(m.group(1))
+            youtube.append(m.group(1))
+        elif es_video(v):
+            rel = v if v.startswith("http") else v.lstrip("/").replace("\\", "/")
+            if rel.startswith("http") or (RAIZ / rel).is_file():
+                archivos.append(rel)
+            else:
+                aviso(f"{pid}: no encuentro el video «{v}».")
         else:
-            aviso(f"{pid}: «{v}» no parece un enlace de YouTube; se omite.")
-    return videos
+            aviso(f"{pid}: «{v}» no es un enlace de YouTube ni un video MP4; se omite.")
+    return youtube, archivos
 
 
 def normalizar(filas, cfg):
@@ -285,14 +301,15 @@ def normalizar(filas, cfg):
         ids.add(pid)
         etiquetas = [t if t.startswith("#") else f"#{t}"
                      for t in re.split(r"[\s,;]+", fila.get("hashtags", "")) if t.strip("#")]
-        imagenes, carpetas = expandir_imagenes(
+        imagenes, carpetas, videos_carpeta = expandir_imagenes(
             [x.strip() for x in re.split(r"\s*\|\s*|\n", fila.get("imagen", "")) if x.strip()], pid)
-        videos = videos_de(fila.get("video", ""), pid)
+        videos, videos_columna = videos_de(fila.get("video", ""), pid)
         pubs.append({
             "id": pid, "fecha": f, "hora": parse_hora(fila.get("hora")), "linea": linea,
             "formato": formato, "titulo": titulo, "texto": fila.get("texto", ""),
             "hashtags": etiquetas, "imagen": imagenes[0] if imagenes else "", "imagenes": imagenes,
-            "carpetas": carpetas, "videos": videos, "enlace": fila.get("enlace", ""),
+            "carpetas": carpetas, "videos": videos,
+            "archivos_video": list(dict.fromkeys(videos_columna + videos_carpeta)), "enlace": fila.get("enlace", ""),
             "estado": estado or "programado", "responsable": fila.get("responsable", ""),
         })
     pubs.sort(key=lambda p: (p["fecha"], p["hora"]))
@@ -313,6 +330,84 @@ def version_web(rel, Image, ImageOps):
         im.thumbnail((1600, 1600), Image.LANCZOS)
         im.save(destino, "JPEG", quality=82, optimize=True, progressive=True)
     return destino.relative_to(SALIDA).as_posix()
+
+
+def ffmpeg_exe():
+    """ffmpeg de imageio-ffmpeg (viene con pip) o el del sistema; None si no hay."""
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return shutil.which("ffmpeg")
+
+
+def version_video(rel, ffmpeg, Image):
+    """Deja el video listo para el celular: MP4 (H.264 + AAC) que empieza a reproducirse mientras
+    descarga, máximo 1280 px, y una imagen de portada tomada del propio video."""
+    origen = RAIZ / rel
+    destino = SALIDA / "media" / Path(rel).with_suffix(".mp4")
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    info = {"src": destino.relative_to(SALIDA).as_posix(), "poster": None, "seg": 0, "bytes": 0, "ancho": 0, "alto": 0}
+    if not ffmpeg:
+        destino = destino.with_suffix(origen.suffix.lower())
+        shutil.copy2(origen, destino)
+        info.update(src=destino.relative_to(SALIDA).as_posix(), bytes=destino.stat().st_size)
+        return info
+    sonda = subprocess.run([ffmpeg, "-hide_banner", "-i", str(origen)], capture_output=True, text=True).stderr
+    vcod = re.search(r"Video: (\w+)", sonda)
+    if not vcod:
+        raise ValueError("el archivo no tiene video")
+    acod = re.search(r"Audio: (\w+)", sonda)
+    dur = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", sonda)
+    if dur:
+        info["seg"] = round(int(dur.group(1)) * 3600 + int(dur.group(2)) * 60 + float(dur.group(3)))
+    cmd = [ffmpeg, "-y", "-v", "error", "-i", str(origen), "-map", "0:v:0", "-map", "0:a:0?"]
+    if vcod.group(1) == "h264" and (not acod or acod.group(1) == "aac"):
+        cmd += ["-c", "copy"]                      # WhatsApp ya lo entrega así: solo se reordena
+    else:
+        cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p",
+                "-vf", "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+                "-c:a", "aac", "-b:a", "96k"]
+    subprocess.run(cmd + ["-movflags", "+faststart", str(destino)], check=True, capture_output=True)
+    info["bytes"] = destino.stat().st_size
+    poster = destino.with_name(destino.stem + "-portada.jpg")   # no choca con una foto 01.jpg junto a 01.mp4
+    for inicio in ("0.5", "0"):
+        r = subprocess.run([ffmpeg, "-y", "-v", "error", "-ss", inicio, "-i", str(destino), "-frames:v", "1",
+                            "-vf", "scale='min(960,iw)':-2", "-q:v", "4", str(poster)], capture_output=True)
+        if r.returncode == 0 and poster.exists() and poster.stat().st_size:
+            info["poster"] = poster.relative_to(SALIDA).as_posix()
+            if Image:
+                with Image.open(poster) as im:
+                    info["ancho"], info["alto"] = im.size
+            break
+    if info["seg"] > 180:
+        aviso(f"«{rel}» dura más de 3 minutos: para videos largos conviene YouTube.")
+    return info
+
+
+def preparar_videos(pubs):
+    """Videos MP4 propios (carpeta de la publicación o columna «video»)."""
+    if not any(p["archivos_video"] for p in pubs):
+        for p in pubs:
+            p["videos_web"] = []
+        return
+    ffmpeg = ffmpeg_exe()
+    if not ffmpeg:
+        aviso("No encontré ffmpeg (pip install imageio-ffmpeg): los videos se copian sin optimizar y sin portada.")
+    try:
+        from PIL import Image
+    except Exception:
+        Image = None
+    for p in pubs:
+        p["videos_web"] = []
+        for v in p["archivos_video"]:
+            if v.startswith("http"):
+                p["videos_web"].append({"src": v, "poster": None, "seg": 0, "bytes": 0, "ancho": 0, "alto": 0})
+                continue
+            try:
+                p["videos_web"].append(version_video(v, ffmpeg, Image))
+            except Exception as e:
+                aviso(f"{p['id']}: no pude preparar el video «{v}» ({e}); se omite.")
 
 
 def preparar_imagenes(pubs, cfg):
@@ -342,10 +437,15 @@ def preparar_imagenes(pubs, cfg):
         p["imagen_abs"] = (img if img.startswith("http") else f"{cfg['url_base']}/{web[0]}") if web else ""
         if graficos:
             fondo = None
+            portada = next((v["poster"] for v in p.get("videos_web", []) if v["poster"]), None)
             fuente = img or (f"https://i.ytimg.com/vi/{p['videos'][0]}/hqdefault.jpg" if p["videos"] else "")
+            if not img and portada:
+                fuente = str(SALIDA / portada)
             if fuente:
                 try:
-                    if fuente.startswith("http"):
+                    if fuente.startswith(str(SALIDA)):
+                        fondo = Image.open(fuente)
+                    elif fuente.startswith("http"):
                         req = urllib.request.Request(fuente, headers={"User-Agent": "sumapaz-en-red/1.0"})
                         with urllib.request.urlopen(req, timeout=30) as r:
                             fondo = Image.open(io.BytesIO(r.read()))
@@ -375,9 +475,10 @@ def preparar_imagenes(pubs, cfg):
 def faltantes(p):
     """Qué le falta a una publicación según su formato."""
     fmt, n = sin_tildes(p["formato"]), len(p["imagenes"])
-    if fmt in ("reel", "video") and not p["videos"]:
-        return "Falta el enlace de YouTube"
-    if fmt == "en vivo" and not p["videos"]:
+    con_video = bool(p["videos"] or p.get("archivos_video"))
+    if fmt in ("reel", "video") and not con_video:
+        return "Falta el video: enlace de YouTube o MP4 en su carpeta"
+    if fmt == "en vivo" and not con_video:
         return "Después de la transmisión, pega el enlace del video"
     if fmt == "carrusel" and n < 2:
         return f"Faltan fotos: tiene {n}, necesita al menos 2"
@@ -650,6 +751,14 @@ def parrafos(texto):
     return "".join(f"<p>{b.replace(chr(10), '<br>')}</p>" for b in re.split(r"\n\s*\n", texto) if b.strip())
 
 
+def duracion(seg):
+    return f"{seg // 60}:{seg % 60:02d}" if seg else ""
+
+
+def megas(n):
+    return f"{n / 1_000_000:.1f} MB".replace(".", ",") if n else ""
+
+
 def pagina_pub(p, anterior, siguiente, cfg):
     l = cfg["lineas"][p["linea"]]
     raiz = "../../"
@@ -662,14 +771,32 @@ def pagina_pub(p, anterior, siguiente, cfg):
 
     fotos_web = p.get("imagenes_web") or []
     bloques = []
+    total_videos = len(p["videos"]) + len(p.get("videos_web", []))
     for k, vid in enumerate(p["videos"], 1):
-        rotulo = "Ver el video" + (f" {k}" if len(p["videos"]) > 1 else "")
+        rotulo = "Ver el video" + (f" {k}" if total_videos > 1 else "")
         bloques.append(
             f'<div class="video" data-youtube="{vid}" data-titulo="{esc(p["titulo"])}">'
             f'<a class="video-enlace" href="https://www.youtube.com/watch?v={vid}" target="_blank" rel="noopener">'
             f'<img src="https://i.ytimg.com/vi/{vid}/hqdefault.jpg" alt="" loading="lazy">'
             f'<span class="video-play" aria-hidden="true"><svg viewBox="0 0 68 48"><rect width="68" height="48" rx="12" fill="#1E3A2C" fill-opacity=".88"/><path d="M27 14l18 10-18 10z" fill="#fff"/></svg></span>'
             f'<span class="video-rotulo">{rotulo}</span></a></div>')
+    for k, v in enumerate(p.get("videos_web", []), len(p["videos"]) + 1):
+        detalle = [x for x in (duracion(v["seg"]), megas(v["bytes"])) if x]
+        rotulo = ("Ver el video" + (f" {k}" if total_videos > 1 else "")
+                  + (f" ({', '.join(detalle)})" if detalle else ""))
+        src = fuente_img(v["src"])
+        portada = (fuente_img(v["poster"]) if v["poster"]
+                   else fuente_img(fotos_web[0]) if fotos_web else raiz + p["og_rel"])
+        vertical = v["alto"] > v["ancho"] > 0
+        forma = (f' style="aspect-ratio: {v["ancho"]} / {v["alto"]}'
+                 + (f'; --r: {v["ancho"] / v["alto"]:.4f}' if vertical else "") + '"') if v["ancho"] else ""
+        bloques.append(
+            f'<div class="video video-archivo{" video-vertical" if vertical else ""}"{forma} '
+            f'data-src="{esc(src)}" data-poster="{esc(portada)}" data-titulo="{esc(p["titulo"])}">'
+            f'<a class="video-enlace" href="{esc(src)}">'
+            f'<img src="{esc(portada)}" alt="" loading="lazy">'
+            f'<span class="video-play" aria-hidden="true"><svg viewBox="0 0 68 48"><rect width="68" height="48" rx="12" fill="#1E3A2C" fill-opacity=".88"/><path d="M27 14l18 10-18 10z" fill="#fff"/></svg></span>'
+            f'<span class="video-rotulo">{esc(rotulo)}</span></a></div>')
     if len(fotos_web) > 1:
         n = len(fotos_web)
         fotos = "".join(f'<li class="diapo" aria-roledescription="diapositiva" aria-label="{i} de {n}">'
@@ -811,7 +938,7 @@ def pagina_admin(cfg):
           <label>Texto <textarea name="texto" rows="7" required></textarea><small class="contador"></small></label>
           <label>Hashtags <input name="hashtags" placeholder="#SumapazEnRed #EducaciónRural"></label>
           <label>Imágenes: una carpeta del sitio terminada en / (todas sus fotos), o rutas/URL separadas con | <input name="imagen" placeholder="static/imagenes/11-18-cosecha-saberes/"></label>
-          <label>Video de YouTube (enlace normal, youtu.be o Shorts) <input name="video" placeholder="https://youtu.be/…"></label>
+          <label>Video: enlace de YouTube. Los MP4 que subas a la carpeta de la publicación (por ejemplo, de WhatsApp) se agregan solos <input name="video" placeholder="https://youtu.be/…"></label>
           <label>Enlace a la publicación en Facebook, cuando ya esté publicada <input name="enlace" type="url"></label>
           <div class="fila"><label>Estado <select name="estado"><option>programado</option><option>publicado</option><option>borrador</option></select></label>
             <label>Responsable <input name="responsable"></label></div>
@@ -837,10 +964,12 @@ def pagina_contenido(pubs, cfg):
         falta = faltantes(p)
         pendientes += bool(falta)
         carpeta = p["carpetas"][0] if p["carpetas"] else ""
-        subir = (f'<a href="https://github.com/{esc(repo)}/upload/main/{esc(carpeta)}" target="_blank" rel="noopener">Subir fotos a {esc(carpeta)}</a>'
+        subir = (f'<a href="https://github.com/{esc(repo)}/upload/main/{esc(carpeta)}" target="_blank" rel="noopener">Subir fotos y videos a {esc(carpeta)}</a>'
                  if repo and carpeta else (f'<code>{esc(carpeta)}</code>' if carpeta else "—"))
         estado = (f'<span class="falta">{esc(falta)}</span>' if falta else '<span class="listo">Completa</span>')
-        videos = ", ".join(f'<a href="https://youtu.be/{v}" target="_blank" rel="noopener">{v}</a>' for v in p["videos"]) or "—"
+        videos = ", ".join([f'<a href="https://youtu.be/{v}" target="_blank" rel="noopener">YouTube</a>' for v in p["videos"]]
+                           + [f'<a href="{esc(v["src"] if v["src"].startswith("http") else "../" + v["src"])}">MP4'
+                              f'{" " + duracion(v["seg"]) if v["seg"] else ""}</a>' for v in p.get("videos_web", [])]) or "—"
         filas.append(f'<tr class="l-{p["linea"]}"><td>{p["fecha"].day} {MESES[p["fecha"].month - 1][:3]}</td>'
                      f'<td><a href="../p/{p["id"]}/index.html">{esc(p["titulo"])}</a><small>{esc(p["formato"])}</small></td>'
                      f'<td class="num-c">{len(p["imagenes"])}</td><td>{videos}</td><td>{estado}</td><td>{subir}</td></tr>')
@@ -925,7 +1054,9 @@ def main():
     if SALIDA.exists():
         shutil.rmtree(SALIDA)
     SALIDA.mkdir()
-    shutil.copytree(RAIZ / "static", SALIDA / "static", ignore=shutil.ignore_patterns("fuentes"))
+    shutil.copytree(RAIZ / "static", SALIDA / "static",     # los videos se copian ya optimizados en media/
+                    ignore=lambda d, nombres: [n for n in nombres if n == "fuentes" or Path(n).suffix.lower() in EXT_VID])
+    preparar_videos(pubs)
     preparar_imagenes(pubs, cfg)
 
     escribir(SALIDA / "index.html", pagina_inicio(pubs, cfg))
@@ -949,7 +1080,9 @@ def main():
             "titulo": p["titulo"], "texto": p["texto"], "hashtags": p["hashtags"],
             "imagen": p.get("imagen_abs") or None,
             "imagenes": [x if x.startswith("http") else f"{cfg['url_base']}/{x.lstrip('/')}" for x in p.get("imagenes_web", [])],
-            "videos": [f"https://www.youtube.com/watch?v={v}" for v in p["videos"]],
+            "videos": [f"https://www.youtube.com/watch?v={v}" for v in p["videos"]]
+                      + [v["src"] if v["src"].startswith("http") else f"{cfg['url_base']}/{v['src']}"
+                         for v in p.get("videos_web", [])],
             "imagen_compartir": p["og_abs"],
             "url": f"{cfg['url_base']}/p/{p['id']}/", "enlace_facebook": p["enlace"] or None, "estado": p["estado"],
         } for p in pubs],
