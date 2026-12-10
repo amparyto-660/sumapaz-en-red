@@ -191,9 +191,11 @@ for linea in [
     ["titulo", "Corto: aparece en la tarjeta al compartir."],
     ["texto", "El texto de la publicación."],
     ["hashtags", "Separados por espacios."],
-    ["imagen", "Una carpeta del sitio terminada en / (todas sus fotos forman el carrusel, en orden de nombre: 01.jpg, 02.jpg…), "
-               "o rutas/URL de imágenes separadas con |. Vacío = tarjeta automática."],
-    ["video", "Enlace de YouTube (normal, youtu.be o Shorts). Varios, separados con |."],
+    ["imagen", "Una carpeta del sitio terminada en / (todas sus fotos forman el carrusel, en orden de nombre: 01.jpg, 02.jpg…; "
+               "los videos MP4 de esa carpeta, como los de WhatsApp, también se muestran), o rutas/URL de imágenes "
+               "separadas con |. Vacío = tarjeta automática."],
+    ["video", "Enlace de YouTube (normal, youtu.be o Shorts), o ruta/URL de un video MP4. Varios, separados con |. "
+              "Los MP4 que estén en la carpeta de la publicación se agregan solos: no hace falta escribirlos aquí."],
     ["enlace", "Opcional: enlace a la publicación real en Facebook cuando ya esté publicada."],
     ["estado", "borrador (no se muestra) · programado · publicado"],
     ["responsable", "Persona o cargo encargado."],
