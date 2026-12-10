@@ -1,91 +1,205 @@
-// Sumapaz en Red — navegación por meses, filtros y botones para compartir.
+// Sumapaz en Red: meses, filtros, vista, «Lo próximo», carrusel y botones de copiar/compartir.
 (function () {
   'use strict';
   var ZONA = 'America/Bogota';
+  var MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
-  function hoyISO() {
+  function ahora() {
     try {
-      return new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-    } catch (e) { return new Date().toISOString().slice(0, 10); }
+      var p = {};
+      new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date())
+        .forEach(function (x) { p[x.type] = x.value; });
+      return { fecha: p.year + '-' + p.month + '-' + p.day, hora: p.hour + ':' + p.minute };
+    } catch (e) {
+      var d = new Date().toISOString();
+      return { fecha: d.slice(0, 10), hora: d.slice(11, 16) };
+    }
+  }
+  function hora12(h) {
+    var hh = +h.slice(0, 2), mm = h.slice(3, 5);
+    return ((hh % 12) || 12) + ':' + mm + (hh < 12 ? ' a. m.' : ' p. m.');
+  }
+  function copiar(texto, listo) {
+    function respaldo() {
+      var t = document.createElement('textarea');
+      t.value = texto; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.appendChild(t); t.select();
+      try { document.execCommand('copy'); listo(); } catch (e) { /* sin portapapeles */ }
+      document.body.removeChild(t);
+    }
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(texto).then(listo, respaldo);
+    else respaldo();
   }
 
-  // ----- Calendario
-  var meses = Array.prototype.slice.call(document.querySelectorAll('.mes'));
+  // ================================================================ calendario
+  var meses = $$('.mes');
   if (meses.length) {
-    var hoy = hoyISO();
-    var claveHoy = hoy.slice(0, 7);
-    var etiqueta = document.getElementById('mes-actual');
-    var btnAnt = document.getElementById('anterior');
-    var btnSig = document.getElementById('siguiente');
+    var hoy = ahora();
     var claves = meses.map(function (m) { return m.dataset.mes; });
+    var nombre = $('#titulo-mes .mes-nombre'), anio = $('#titulo-mes .mes-anio'), resumen = $('.mes-resumen');
+    var btnAnt = $('#anterior'), btnSig = $('#siguiente');
+    $$('.dia[data-fecha="' + hoy.fecha + '"]').forEach(function (c) { c.classList.add('hoy'); });
 
-    var celda = document.querySelector('.dia[data-fecha="' + hoy + '"]');
-    if (celda) celda.classList.add('hoy');
-
-    function elegirInicial() {
-      var pedido = (location.hash || '').replace('#', '');
+    function inicial() {
+      var pedido = (location.hash || '').slice(1, 8);
       if (claves.indexOf(pedido) >= 0) return claves.indexOf(pedido);
-      if (claves.indexOf(claveHoy) >= 0) return claves.indexOf(claveHoy);
-      for (var i = 0; i < claves.length; i++) if (claves[i] > claveHoy) return i;
+      var actual = hoy.fecha.slice(0, 7);
+      if (claves.indexOf(actual) >= 0) return claves.indexOf(actual);
+      for (var i = 0; i < claves.length; i++) if (claves[i] > actual) return i;
       return claves.length - 1;
     }
-    var actual = elegirInicial();
-
-    function mostrar(i) {
-      actual = Math.max(0, Math.min(claves.length - 1, i));
-      meses.forEach(function (m, k) { m.hidden = k !== actual; });
-      etiqueta.textContent = meses[actual].querySelector('h2').textContent;
-      btnAnt.disabled = actual === 0;
-      btnSig.disabled = actual === claves.length - 1;
-      if (history.replaceState) history.replaceState(null, '', '#' + claves[actual]);
+    var indice = inicial();
+    function mostrar(i, conHash) {
+      indice = Math.max(0, Math.min(claves.length - 1, i));
+      meses.forEach(function (m, k) { m.hidden = k !== indice; });
+      var m = meses[indice];
+      nombre.textContent = m.dataset.nombre;
+      anio.textContent = m.dataset.anio;
+      resumen.textContent = m.dataset.resumen;
+      btnAnt.disabled = indice === 0;
+      btnSig.disabled = indice === claves.length - 1;
+      if (conHash && history.replaceState) history.replaceState(null, '', '#' + claves[indice]);
+      aplicar();
     }
-    btnAnt.addEventListener('click', function () { mostrar(actual - 1); });
-    btnSig.addEventListener('click', function () { mostrar(actual + 1); });
-    mostrar(actual);
+    btnAnt.addEventListener('click', function () { mostrar(indice - 1, true); });
+    btnSig.addEventListener('click', function () { mostrar(indice + 1, true); });
 
-    // Filtros por línea y formato
-    var botones = Array.prototype.slice.call(document.querySelectorAll('.filtro'));
-    var selFormato = document.getElementById('formato');
+    // ----- filtros
+    var filtros = $$('.filtro'), selFormato = $('#formato');
     function aplicar() {
-      var activas = botones.filter(function (b) { return b.getAttribute('aria-pressed') === 'true'; })
+      var activas = filtros.filter(function (b) { return b.getAttribute('aria-pressed') === 'true'; })
         .map(function (b) { return b.dataset.linea; });
       var fmt = selFormato.value;
-      document.querySelectorAll('.chip').forEach(function (c) {
-        var ver = activas.indexOf(c.dataset.linea) >= 0 && (!fmt || c.dataset.formato === fmt);
-        c.classList.toggle('oculto', !ver);
-      });
-      document.querySelectorAll('.grupo').forEach(function (g) {
-        g.classList.toggle('oculto', !g.querySelector('.chip:not(.oculto)'));
-      });
+      function visible(el) { return activas.indexOf(el.dataset.linea) >= 0 && (!fmt || el.dataset.formato === fmt); }
+      $$('.evento, .puntos .punto, .fila-evento').forEach(function (el) { el.classList.toggle('oculto', !visible(el)); });
+      $$('.dia-lista').forEach(function (g) { g.classList.toggle('oculto', !$('.fila-evento:not(.oculto)', g)); });
+      var mes = meses[indice];
+      $('.sin-resultados', mes).hidden = !!$('.fila-evento:not(.oculto)', mes) || !$('.fila-evento', mes);
     }
-    botones.forEach(function (b) {
+    filtros.forEach(function (b) {
       b.addEventListener('click', function () {
         b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
         aplicar();
       });
     });
     selFormato.addEventListener('change', aplicar);
+    $$('.limpiar').forEach(function (b) {
+      b.addEventListener('click', function () {
+        filtros.forEach(function (f) { f.setAttribute('aria-pressed', 'true'); });
+        selFormato.value = '';
+        aplicar();
+      });
+    });
+
+    // ----- vista calendario / lista (escritorio)
+    var botonesVista = $$('.vista button');
+    function vista(v) {
+      document.body.classList.toggle('vista-lista', v === 'lista');
+      botonesVista.forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.vista === v ? 'true' : 'false'); });
+      try { localStorage.setItem('vista_sumapaz', v); } catch (e) { /* almacenamiento no disponible */ }
+    }
+    botonesVista.forEach(function (b) { b.addEventListener('click', function () { vista(b.dataset.vista); }); });
+    try { if (localStorage.getItem('vista_sumapaz') === 'lista') vista('lista'); } catch (e) { /* idem */ }
+
+    // en la vista de calendario, el número del día lleva a la lista solo en el celular
+    $$('a.num').forEach(function (a) {
+      a.addEventListener('click', function (ev) {
+        if (window.matchMedia('(min-width: 761px)').matches && !document.body.classList.contains('vista-lista')) {
+          ev.preventDefault();
+          var primero = a.closest('.dia').querySelector('.evento:not(.oculto)');
+          if (primero) primero.focus();
+        }
+      });
+    });
+
+    mostrar(indice, false);
+
+    // ----- «Lo próximo» (o lo más reciente, si el calendario ya pasó)
+    var datos = [];
+    try { datos = JSON.parse($('#datos').textContent); } catch (e) { /* sin datos */ }
+    var marca = hoy.fecha + ' ' + hoy.hora;
+    var futuras = datos.filter(function (p) { return p.f + ' ' + p.h >= marca; });
+    var lista = futuras.slice(0, 3), titulo = 'Lo próximo';
+    if (!lista.length) { lista = datos.slice(-3).reverse(); titulo = 'Lo más reciente'; }
+    $('#proximo-titulo').textContent = titulo;
+    var ol = $('.proximo-lista');
+    lista.forEach(function (p) {
+      var li = document.createElement('li');
+      var d = p.f.split('-');
+      li.innerHTML = '<a class="l-' + p.l + '" href="p/' + p.id + '/index.html">' +
+        '<span class="fecha-tile" aria-hidden="true"><span class="ft-dia"></span><span class="ft-mes"></span></span>' +
+        '<span><span class="px-titulo"></span><span class="px-meta"><span class="punto"></span><span class="px-txt"></span></span></span></a>';
+      li.querySelector('.ft-dia').textContent = +d[2];
+      li.querySelector('.ft-mes').textContent = MESES[+d[1] - 1].slice(0, 3);
+      li.querySelector('.px-titulo').textContent = p.t;
+      li.querySelector('.px-txt').textContent = +d[2] + ' de ' + MESES[+d[1] - 1] + ', ' + hora12(p.h);
+      ol.appendChild(li);
+    });
+    if (!lista.length) ol.outerHTML = '<p class="proximo-vacio">Todavía no hay publicaciones cargadas.</p>';
   }
 
-  // ----- Compartir
-  var caja = document.querySelector('.botones[data-url]');
+  // ================================================================ página de publicación
+  var botonTexto = $('.copiar-texto');
+  if (botonTexto) {
+    var estado = $('.estado-copia');
+    botonTexto.addEventListener('click', function () {
+      copiar($('.texto-facebook').value, function () {
+        estado.textContent = 'Texto y hashtags copiados. Pégalos en Facebook.';
+        setTimeout(function () { estado.textContent = ''; }, 4000);
+      });
+    });
+  }
+  var caja = $('.compartir[data-url]');
   if (caja) {
     var url = caja.dataset.url, texto = caja.dataset.texto;
-    var copiar = caja.querySelector('.copiar');
-    copiar.addEventListener('click', function () {
-      function listo() { copiar.textContent = '¡Enlace copiado!'; setTimeout(function () { copiar.textContent = 'Copiar enlace'; }, 2500); }
-      function respaldo() {
-        var t = document.createElement('textarea'); t.value = url; document.body.appendChild(t); t.select();
-        try { document.execCommand('copy'); listo(); } catch (e) { /* sin acceso al portapapeles */ }
-        document.body.removeChild(t);
-      }
-      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(url).then(listo, respaldo);
-      else respaldo();
+    var botonEnlace = $('.copiar-enlace', caja), rotulo = $('span', botonEnlace);
+    botonEnlace.addEventListener('click', function () {
+      copiar(url, function () {
+        rotulo.textContent = 'Enlace copiado';
+        setTimeout(function () { rotulo.textContent = 'Copiar enlace'; }, 2500);
+      });
     });
-    var nativo = caja.querySelector('.nativo');
+    var nativo = $('.nativo', caja);
     if (navigator.share) {
       nativo.hidden = false;
       nativo.addEventListener('click', function () { navigator.share({ title: texto, url: url }).catch(function () {}); });
     }
   }
+
+  // ----- carrusel
+  $$('.carrusel').forEach(function (c) {
+    var pista = $('.carrusel-pista', c), diapos = $$('.diapo', c), puntos = $$('.carrusel-punto', c);
+    var contador = $('.carrusel-contador', c), ant = $('.carrusel-ant', c), sig = $('.carrusel-sig', c);
+    var actual = 0;
+    function ir(i) {
+      actual = Math.max(0, Math.min(diapos.length - 1, i));
+      pista.scrollTo({ left: diapos[actual].offsetLeft - pista.offsetLeft, behavior: 'smooth' });
+      pintar();
+    }
+    function pintar() {
+      contador.textContent = (actual + 1) + ' de ' + diapos.length;
+      puntos.forEach(function (p, k) { p.setAttribute('aria-current', k === actual ? 'true' : 'false'); });
+      ant.disabled = actual === 0;
+      sig.disabled = actual === diapos.length - 1;
+    }
+    var espera;
+    pista.addEventListener('scroll', function () {
+      clearTimeout(espera);
+      espera = setTimeout(function () {
+        var i = Math.round(pista.scrollLeft / pista.clientWidth);
+        if (i !== actual) { actual = i; pintar(); }
+      }, 80);
+    });
+    ant.addEventListener('click', function () { ir(actual - 1); });
+    sig.addEventListener('click', function () { ir(actual + 1); });
+    puntos.forEach(function (p) { p.addEventListener('click', function () { ir(+p.dataset.i); }); });
+    pista.addEventListener('keydown', function (ev) {
+      if (ev.key === 'ArrowRight') { ev.preventDefault(); ir(actual + 1); }
+      if (ev.key === 'ArrowLeft') { ev.preventDefault(); ir(actual - 1); }
+    });
+    pintar();
+  });
 })();
