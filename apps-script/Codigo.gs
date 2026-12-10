@@ -16,7 +16,7 @@
 
 var HOJA = 'Publicaciones';
 var COLUMNAS = ['id', 'fecha', 'hora', 'linea', 'formato', 'titulo', 'texto', 'hashtags',
-                'imagen', 'enlace', 'estado', 'responsable'];
+                'imagen', 'video', 'enlace', 'estado', 'responsable'];
 var LINEAS = ['agenda', 'aprendemos', 'territorio', 'familias', 'momentos'];
 var FORMATOS = ['Foto', 'Carrusel', 'Infografía', 'Reel', 'Video', 'Story', 'En vivo'];
 var ESTADOS = ['programado', 'publicado', 'borrador'];
@@ -73,7 +73,7 @@ function configurar() {
   };
   hoja.getRange('D2:D').setDataValidation(lista(LINEAS));
   hoja.getRange('E2:E').setDataValidation(lista(FORMATOS));
-  hoja.getRange('K2:K').setDataValidation(lista(ESTADOS));
+  hoja.getRange('L2:L').setDataValidation(lista(ESTADOS));
 
   // Revisa cada 10 minutos si alguien editó la hoja a mano y, si cambió, actualiza el sitio.
   ScriptApp.getProjectTriggers().forEach(function (t) {
@@ -145,8 +145,25 @@ function validar_(p) {
   for (var i = 0; i < imagenes.length; i++) {
     if (!/^(https?:\/\/|static\/)/.test(imagenes[i])) return 'Cada imagen debe ser una URL (https://…) o una ruta static/…';
   }
+  var videos = p.video ? p.video.split(/[|\s]+/).filter(String) : [];
+  for (var j = 0; j < videos.length; j++) {
+    if (!/(youtu\.be\/|youtube\.com\/(watch\?|shorts\/|live\/|embed\/))/.test(videos[j])) return 'El video debe ser un enlace de YouTube.';
+  }
   if (p.enlace && !/^https?:\/\//.test(p.enlace)) return 'El enlace debe empezar por https://';
   return '';
+}
+
+function cabecera_(hoja) {
+  var cab = hoja.getRange(1, 1, 1, hoja.getLastColumn()).getDisplayValues()[0]
+    .map(function (c) { return String(c).trim().toLowerCase(); });
+  COLUMNAS.forEach(function (c) {           // agrega columnas nuevas (p. ej. «video») al final
+    if (cab.indexOf(c) < 0) { cab.push(c); hoja.getRange(1, cab.length).setValue(c).setNumberFormat('@'); }
+  });
+  return cab;
+}
+
+function fila_(cab, p) {
+  return cab.map(function (c) { return COLUMNAS.indexOf(c) >= 0 ? p[c] : ''; });
 }
 
 function guardar_(p) {
@@ -156,26 +173,31 @@ function guardar_(p) {
   if (error) return { ok: false, error: error };
 
   var hoja = hoja_();
-  var datos = hoja.getDataRange().getDisplayValues();
-  var ids = datos.slice(1).map(function (f) { return f[0]; });
+  var cab = cabecera_(hoja);
+  var col = cab.indexOf('id');
+  var ids = hoja.getDataRange().getDisplayValues().slice(1).map(function (f) { return f[col]; });
 
   if (!p.id) {
     var base = p.fecha + '-' + slug_(p.titulo), id = base, n = 2;
     while (ids.indexOf(id) >= 0) id = base + '-' + (n++);
     p.id = id;
-    hoja.appendRow(COLUMNAS.map(function (c) { return p[c]; }));
+    var nueva = hoja.getLastRow() + 1;
+    hoja.getRange(nueva, 1, 1, cab.length).setNumberFormat('@').setValues([fila_(cab, p)]);
     return { ok: true, id: p.id, creada: true };
   }
   var fila = ids.indexOf(p.id);
   if (fila < 0) return { ok: false, error: 'No encontré la publicación ' + p.id };
-  hoja.getRange(fila + 2, 1, 1, COLUMNAS.length).setValues([COLUMNAS.map(function (c) { return p[c]; })]);
+  var actual = hoja.getRange(fila + 2, 1, 1, cab.length).getDisplayValues()[0];
+  var valores = cab.map(function (c, i) { return COLUMNAS.indexOf(c) >= 0 ? p[c] : actual[i]; });
+  hoja.getRange(fila + 2, 1, 1, cab.length).setValues([valores]);
   return { ok: true, id: p.id, creada: false };
 }
 
 function eliminar_(id) {
   if (!id) return { ok: false, error: 'Falta el id' };
   var hoja = hoja_();
-  var ids = hoja.getDataRange().getDisplayValues().slice(1).map(function (f) { return f[0]; });
+  var col = cabecera_(hoja).indexOf('id');
+  var ids = hoja.getDataRange().getDisplayValues().slice(1).map(function (f) { return f[col]; });
   var fila = ids.indexOf(id);
   if (fila < 0) return { ok: false, error: 'No encontré la publicación ' + id };
   hoja.deleteRow(fila + 2);
