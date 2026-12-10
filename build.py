@@ -43,7 +43,9 @@ except ImportError:  # pragma: no cover
 RAIZ = Path(__file__).resolve().parent
 SALIDA = RAIZ / "public"
 COLUMNAS = ["id", "fecha", "hora", "linea", "formato", "titulo", "texto", "hashtags",
-            "imagen", "enlace", "estado", "responsable"]
+            "imagen", "video", "enlace", "estado", "responsable"]
+EXT_IMG = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+YOUTUBE = re.compile(r"(?:youtu\.be/|youtube(?:-nocookie)?\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/))([A-Za-z0-9_-]{11})")
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
          "septiembre", "octubre", "noviembre", "diciembre"]
@@ -92,7 +94,7 @@ def hora_12(h):
 def cargar_config():
     cfg = json.loads((RAIZ / "config.json").read_text(encoding="utf-8"))
     cfg["url_base"] = (os.environ.get("URL_BASE") or cfg.get("url_base") or "").rstrip("/")
-    cfg["fuente_datos"] = os.environ.get("FUENTE_DATOS") or cfg.get("fuente_datos") or "datos/publicaciones.csv"
+    cfg["fuente_datos"] = os.environ.get("FUENTE_DATOS") or cfg.get("fuente_datos") or "datos/publicaciones.xlsx"
     cfg["apps_script_url"] = os.environ.get("APPS_SCRIPT_URL") or cfg.get("apps_script_url") or ""
     if not cfg["url_base"].startswith("http"):
         aviso("url_base no está definida: las vistas previas al compartir necesitan la dirección pública del sitio.")
@@ -211,6 +213,44 @@ def parse_hora(v):
     return f"{min(hh, 23):02d}:{min(mm, 59):02d}"
 
 
+def orden_natural(ruta):
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", ruta.name)]
+
+
+def expandir_imagenes(valores, pid):
+    """Cada valor puede ser una URL, un archivo del sitio o una carpeta (sus fotos, en orden de nombre)."""
+    lista, carpetas = [], []
+    for v in valores:
+        if v.startswith("http"):
+            lista.append(v)
+            continue
+        rel = v.strip().lstrip("/").replace("\\", "/")
+        ruta = RAIZ / rel
+        if rel.endswith("/") or ruta.is_dir():
+            carpetas.append(rel.rstrip("/") + "/")
+            if ruta.is_dir():
+                fotos = sorted((x for x in ruta.iterdir() if x.suffix.lower() in EXT_IMG and not x.name.startswith(".")),
+                               key=orden_natural)
+                lista += [f"{rel.rstrip('/')}/{x.name}" for x in fotos]
+            continue
+        if ruta.is_file():
+            lista.append(rel)
+        else:
+            aviso(f"{pid}: no encuentro la imagen «{v}».")
+    return lista, carpetas
+
+
+def videos_de(texto, pid):
+    videos = []
+    for v in [x.strip() for x in re.split(r"[\s|]+", texto or "") if x.strip()]:
+        m = YOUTUBE.search(v)
+        if m:
+            videos.append(m.group(1))
+        else:
+            aviso(f"{pid}: «{v}» no parece un enlace de YouTube; se omite.")
+    return videos
+
+
 def normalizar(filas, cfg):
     lineas = cfg["lineas"]
     alias = {}
@@ -245,11 +285,14 @@ def normalizar(filas, cfg):
         ids.add(pid)
         etiquetas = [t if t.startswith("#") else f"#{t}"
                      for t in re.split(r"[\s,;]+", fila.get("hashtags", "")) if t.strip("#")]
-        imagenes = [x.strip() for x in re.split(r"\s*\|\s*|\n", fila.get("imagen", "")) if x.strip()]
+        imagenes, carpetas = expandir_imagenes(
+            [x.strip() for x in re.split(r"\s*\|\s*|\n", fila.get("imagen", "")) if x.strip()], pid)
+        videos = videos_de(fila.get("video", ""), pid)
         pubs.append({
             "id": pid, "fecha": f, "hora": parse_hora(fila.get("hora")), "linea": linea,
             "formato": formato, "titulo": titulo, "texto": fila.get("texto", ""),
-            "hashtags": etiquetas, "imagen": imagenes[0] if imagenes else "", "imagenes": imagenes, "enlace": fila.get("enlace", ""),
+            "hashtags": etiquetas, "imagen": imagenes[0] if imagenes else "", "imagenes": imagenes,
+            "carpetas": carpetas, "videos": videos, "enlace": fila.get("enlace", ""),
             "estado": estado or "programado", "responsable": fila.get("responsable", ""),
         })
     pubs.sort(key=lambda p: (p["fecha"], p["hora"]))
@@ -258,37 +301,60 @@ def normalizar(filas, cfg):
 
 # --------------------------------------------------------------------------- imágenes
 
+def version_web(rel, Image, ImageOps):
+    """Copia liviana para conexiones lentas: máx. 1600 px, JPEG progresivo; respeta la rotación del celular."""
+    origen = RAIZ / rel
+    if origen.suffix.lower() == ".gif" or (origen.suffix.lower() == ".png" and origen.stat().st_size <= 800_000):
+        return rel
+    destino = SALIDA / "media" / Path(rel).with_suffix(".jpg")
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(origen) as im:
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        im.thumbnail((1600, 1600), Image.LANCZOS)
+        im.save(destino, "JPEG", quality=82, optimize=True, progressive=True)
+    return destino.relative_to(SALIDA).as_posix()
+
+
 def preparar_imagenes(pubs, cfg):
-    """Genera og/<id>.png con Pillow; si no está, usa la imagen propia o la de la línea."""
+    """Versiones web de las fotos y una tarjeta og/<id>.png por publicación (con Pillow)."""
     destino = SALIDA / "og"
     destino.mkdir(parents=True, exist_ok=True)
     try:
         sys.path.insert(0, str(RAIZ))
         import graficos
-        from PIL import Image
+        from PIL import Image, ImageOps
     except Exception:
-        graficos = None
-        aviso("Pillow no está instalado: se usan las tarjetas genéricas por línea.")
+        graficos = Image = ImageOps = None
+        aviso("Pillow no está instalado: se usan las fotos originales y las tarjetas genéricas por línea.")
     for p in pubs:
         l = cfg["lineas"][p["linea"]]
+        web = []
+        for img in p["imagenes"]:
+            if img.startswith("http") or not Image:
+                web.append(img)
+                continue
+            try:
+                web.append(version_web(img, Image, ImageOps))
+            except Exception as e:
+                aviso(f"{p['id']}: no pude procesar «{img}» ({e}); se omite.")
+        p["imagenes_web"] = web
         img = p["imagen"]
-        p["imagen_abs"] = ""
-        if img:
-            p["imagen_abs"] = img if img.startswith("http") else f"{cfg['url_base']}/{img.lstrip('/')}"
-            p["imagen_rel"] = img if img.startswith("http") else img.lstrip("/")
+        p["imagen_abs"] = (img if img.startswith("http") else f"{cfg['url_base']}/{web[0]}") if web else ""
         if graficos:
             fondo = None
-            if img:
+            fuente = img or (f"https://i.ytimg.com/vi/{p['videos'][0]}/hqdefault.jpg" if p["videos"] else "")
+            if fuente:
                 try:
-                    if img.startswith("http"):
-                        req = urllib.request.Request(img, headers={"User-Agent": "sumapaz-en-red/1.0"})
+                    if fuente.startswith("http"):
+                        req = urllib.request.Request(fuente, headers={"User-Agent": "sumapaz-en-red/1.0"})
                         with urllib.request.urlopen(req, timeout=30) as r:
                             fondo = Image.open(io.BytesIO(r.read()))
                     else:
-                        fondo = Image.open(RAIZ / img.lstrip("/"))
+                        fondo = Image.open(RAIZ / fuente)
                     fondo.load()
+                    fondo = ImageOps.exif_transpose(fondo)
                 except Exception as e:
-                    aviso(f"{p['id']}: no pude abrir la imagen ({e}); se usa la tarjeta sin foto.")
+                    aviso(f"{p['id']}: no pude abrir la imagen para la tarjeta ({e}); se usa la tarjeta sin foto.")
                     fondo = None
             detalle = f"{fecha_larga(p['fecha'], con_anio=False).capitalize()} · {p['formato']}"
             try:
@@ -301,9 +367,23 @@ def preparar_imagenes(pubs, cfg):
             p["og_dims"] = True
         else:
             p["og_dims"] = not img
-            p["og_rel"] = p.get("imagen_rel") if img and not img.startswith("http") else f"static/og/{p['linea']}.png"
+            p["og_rel"] = web[0] if web and not img.startswith("http") else f"static/og/{p['linea']}.png"
         p["og_abs"] = (img if (img.startswith("http") and not graficos)
                        else f"{cfg['url_base']}/{p['og_rel']}")
+
+
+def faltantes(p):
+    """Qué le falta a una publicación según su formato."""
+    fmt, n = sin_tildes(p["formato"]), len(p["imagenes"])
+    if fmt in ("reel", "video") and not p["videos"]:
+        return "Falta el enlace de YouTube"
+    if fmt == "en vivo" and not p["videos"]:
+        return "Después de la transmisión, pega el enlace del video"
+    if fmt == "carrusel" and n < 2:
+        return f"Faltan fotos: tiene {n}, necesita al menos 2"
+    if fmt in ("foto", "infografia", "story") and n < 1:
+        return "Falta la foto"
+    return ""
 
 
 # --------------------------------------------------------------------------- piezas HTML
@@ -315,6 +395,7 @@ ICONOS = {
     "compartir": '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="12" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="19" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4" stroke="currentColor" stroke-width="2"/></svg>',
     "izq": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     "der": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "mapa": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="2.4" fill="currentColor"/></svg>',
 }
 
 MONTANAS = ('<svg class="horizonte" viewBox="0 0 1200 90" preserveAspectRatio="none" aria-hidden="true">'
@@ -389,11 +470,12 @@ def pie(cfg, raiz):
     <p class="pie-lema"><strong>{esc(cfg['sitio'])}</strong>. {esc(cfg['lema'])}.</p>
     <p>{esc(cfg['institucion'])}, {esc(cfg['lugar'])}.</p>
     <ul class="pie-enlaces">
+      {f'<li><a href="{esc(enlaces_mapa(cfg)[1])}" target="_blank" rel="noopener">Cómo llegar al colegio</a></li>' if cfg.get("ubicacion") else ""}
       <li><a href="{raiz}calendario.ics">Agregar todo el calendario a Google Calendar u Outlook</a></li>
       <li><a href="{raiz}embed/index.html">Mostrar las próximas publicaciones en otra página</a></li>
       <li><a href="{raiz}publicaciones.json">Datos abiertos (JSON)</a></li>
       {fb}
-      <li><a href="{raiz}admin/index.html" rel="nofollow">Administrar publicaciones</a></li>
+      <li><a href="{raiz}admin/index.html" rel="nofollow">Administrar publicaciones</a> · <a href="{raiz}admin/contenido.html" rel="nofollow">Qué fotos y videos faltan</a></li>
     </ul>
   </div>
 </footer>"""
@@ -463,6 +545,37 @@ def mes_html(anio, mes, pubs, cfg):
 </section>"""
 
 
+def enlaces_mapa(cfg):
+    u = cfg.get("ubicacion") or {}
+    consulta = u.get("consulta_mapa") or u.get("nombre") or ""
+    q = urllib.parse.quote(consulta)
+    abrir = u.get("enlace_maps") or f"https://www.google.com/maps/search/?api=1&query={q}"
+    llegar = f"https://www.google.com/maps/dir/?api=1&destination={q}"
+    incrustar = f"https://maps.google.com/maps?q={q}&z=14&output=embed"
+    return abrir, llegar, incrustar
+
+
+def seccion_ubicacion(cfg):
+    u = cfg.get("ubicacion")
+    if not u:
+        return ""
+    abrir, llegar, incrustar = enlaces_mapa(cfg)
+    return f"""<section class="ubicacion" id="ubicacion" aria-labelledby="ubicacion-titulo">
+      <div class="ubicacion-texto">
+        <h2 id="ubicacion-titulo">Dónde estamos</h2>
+        <p><strong>{esc(u.get('nombre', ''))}</strong></p>
+        <p>{esc(u.get('detalle', ''))}</p>
+        <div class="acciones">
+          <a class="boton boton-principal" href="{esc(llegar)}" target="_blank" rel="noopener">{ICONOS['mapa']}<span>Cómo llegar</span></a>
+          <a class="boton boton-claro" href="{esc(abrir)}" target="_blank" rel="noopener"><span>Abrir en Google Maps</span></a>
+        </div>
+      </div>
+      <div class="mapa" data-src="{esc(incrustar)}">
+        <button type="button" class="mapa-cargar">{ICONOS['mapa']}<span>Mostrar el mapa aquí</span><small>Usa datos móviles: cárgalo solo si lo necesitas.</small></button>
+      </div>
+    </section>"""
+
+
 # --------------------------------------------------------------------------- páginas
 
 def pagina_inicio(pubs, cfg):
@@ -516,6 +629,7 @@ def pagina_inicio(pubs, cfg):
       </div>
     </div>
     {secciones}
+    {seccion_ubicacion(cfg)}
     <section class="leyenda" aria-labelledby="leyenda-titulo">
       <h2 id="leyenda-titulo">Las cinco líneas de comunicación</h2>
       <ul>{leyenda}</ul>
@@ -546,26 +660,37 @@ def pagina_pub(p, anterior, siguiente, cfg):
     def fuente_img(x):
         return x if x.startswith("http") else raiz + x.lstrip("/")
 
-    if len(p["imagenes"]) > 1:
-        n = len(p["imagenes"])
+    fotos_web = p.get("imagenes_web") or []
+    bloques = []
+    for k, vid in enumerate(p["videos"], 1):
+        rotulo = "Ver el video" + (f" {k}" if len(p["videos"]) > 1 else "")
+        bloques.append(
+            f'<div class="video" data-youtube="{vid}" data-titulo="{esc(p["titulo"])}">'
+            f'<a class="video-enlace" href="https://www.youtube.com/watch?v={vid}" target="_blank" rel="noopener">'
+            f'<img src="https://i.ytimg.com/vi/{vid}/hqdefault.jpg" alt="" loading="lazy">'
+            f'<span class="video-play" aria-hidden="true"><svg viewBox="0 0 68 48"><rect width="68" height="48" rx="12" fill="#1E3A2C" fill-opacity=".88"/><path d="M27 14l18 10-18 10z" fill="#fff"/></svg></span>'
+            f'<span class="video-rotulo">{rotulo}</span></a></div>')
+    if len(fotos_web) > 1:
+        n = len(fotos_web)
         fotos = "".join(f'<li class="diapo" aria-roledescription="diapositiva" aria-label="{i} de {n}">'
                         f'<img src="{esc(fuente_img(x))}" alt="{esc(p["titulo"])}, imagen {i} de {n}" '
-                        f'loading="{"eager" if i == 1 else "lazy"}"></li>'
-                        for i, x in enumerate(p["imagenes"], 1))
+                        f'loading="{"eager" if i == 1 and not bloques else "lazy"}"></li>'
+                        for i, x in enumerate(fotos_web, 1))
         puntos = "".join(f'<button type="button" class="carrusel-punto" aria-label="Ver imagen {i}" '
                          f'aria-current="{"true" if i == 1 else "false"}" data-i="{i - 1}"></button>' for i in range(1, n + 1))
-        media = (f'<div class="carrusel" aria-roledescription="carrusel" aria-label="Imágenes de la publicación">'
-                 f'<ul class="carrusel-pista" tabindex="0">{fotos}</ul>'
-                 f'<div class="carrusel-controles">'
-                 f'<button type="button" class="boton-icono carrusel-ant" aria-label="Imagen anterior">{ICONOS["izq"]}</button>'
-                 f'<span class="carrusel-contador" aria-live="polite">1 de {n}</span>'
-                 f'<div class="carrusel-puntos">{puntos}</div>'
-                 f'<button type="button" class="boton-icono carrusel-sig" aria-label="Imagen siguiente">{ICONOS["der"]}</button>'
-                 f'</div></div>')
-    elif p["imagen"]:
-        media = f'<figure class="foto"><img src="{esc(fuente_img(p["imagen"]))}" alt="{esc(p["titulo"])}"></figure>'
-    else:
-        media = f'<figure class="foto tarjeta"><img src="{raiz}{esc(p["og_rel"])}" alt=""></figure>'
+        bloques.append(f'<div class="carrusel" aria-roledescription="carrusel" aria-label="Imágenes de la publicación">'
+                       f'<ul class="carrusel-pista" tabindex="0">{fotos}</ul>'
+                       f'<div class="carrusel-controles">'
+                       f'<button type="button" class="boton-icono carrusel-ant" aria-label="Imagen anterior">{ICONOS["izq"]}</button>'
+                       f'<span class="carrusel-contador" aria-live="polite">1 de {n}</span>'
+                       f'<div class="carrusel-puntos">{puntos}</div>'
+                       f'<button type="button" class="boton-icono carrusel-sig" aria-label="Imagen siguiente">{ICONOS["der"]}</button>'
+                       f'</div></div>')
+    elif fotos_web:
+        bloques.append(f'<figure class="foto"><img src="{esc(fuente_img(fotos_web[0]))}" alt="{esc(p["titulo"])}"></figure>')
+    if not bloques:
+        bloques.append(f'<figure class="foto tarjeta"><img src="{raiz}{esc(p["og_rel"])}" alt=""></figure>')
+    media = "".join(bloques)
 
     etiquetas = "".join(f'<li>{esc(t)}</li>' for t in p["hashtags"])
     texto_fb = p["texto"] + ("\n\n" + " ".join(p["hashtags"]) if p["hashtags"] else "")
@@ -685,7 +810,8 @@ def pagina_admin(cfg):
           <label>Título <input name="titulo" maxlength="90" required></label>
           <label>Texto <textarea name="texto" rows="7" required></textarea><small class="contador"></small></label>
           <label>Hashtags <input name="hashtags" placeholder="#SumapazEnRed #EducaciónRural"></label>
-          <label>Imagen: URL pública o ruta del sitio (para un carrusel, separa varias con |) <input name="imagen" placeholder="https://… o static/imagenes/…"></label>
+          <label>Imágenes: una carpeta del sitio terminada en / (todas sus fotos), o rutas/URL separadas con | <input name="imagen" placeholder="static/imagenes/11-18-cosecha-saberes/"></label>
+          <label>Video de YouTube (enlace normal, youtu.be o Shorts) <input name="video" placeholder="https://youtu.be/…"></label>
           <label>Enlace a la publicación en Facebook, cuando ya esté publicada <input name="enlace" type="url"></label>
           <div class="fila"><label>Estado <select name="estado"><option>programado</option><option>publicado</option><option>borrador</option></select></label>
             <label>Responsable <input name="responsable"></label></div>
@@ -699,6 +825,41 @@ def pagina_admin(cfg):
 </main>
 <script>window.CONFIG = {conf};</script>
 <script src="../static/admin.js" defer></script>
+</body></html>
+""")
+
+
+def pagina_contenido(pubs, cfg):
+    """Lista de control: qué fotos y videos faltan, con enlace directo para subirlos a GitHub."""
+    repo = cfg.get("repositorio", "")
+    filas, pendientes = [], 0
+    for p in pubs:
+        falta = faltantes(p)
+        pendientes += bool(falta)
+        carpeta = p["carpetas"][0] if p["carpetas"] else ""
+        subir = (f'<a href="https://github.com/{esc(repo)}/upload/main/{esc(carpeta)}" target="_blank" rel="noopener">Subir fotos a {esc(carpeta)}</a>'
+                 if repo and carpeta else (f'<code>{esc(carpeta)}</code>' if carpeta else "—"))
+        estado = (f'<span class="falta">{esc(falta)}</span>' if falta else '<span class="listo">Completa</span>')
+        videos = ", ".join(f'<a href="https://youtu.be/{v}" target="_blank" rel="noopener">{v}</a>' for v in p["videos"]) or "—"
+        filas.append(f'<tr class="l-{p["linea"]}"><td>{p["fecha"].day} {MESES[p["fecha"].month - 1][:3]}</td>'
+                     f'<td><a href="../p/{p["id"]}/index.html">{esc(p["titulo"])}</a><small>{esc(p["formato"])}</small></td>'
+                     f'<td class="num-c">{len(p["imagenes"])}</td><td>{videos}</td><td>{estado}</td><td>{subir}</td></tr>')
+    editar = (f'<a class="boton boton-claro" href="https://github.com/{esc(repo)}/blob/main/{esc(cfg["fuente_datos"])}" target="_blank" rel="noopener">Ver la hoja en GitHub</a>'
+              if repo and not cfg["fuente_datos"].startswith("http") else "")
+    return (cabeza(cfg, f"Fotos y videos | {cfg['sitio']}", "", cfg["url_base"] + "/admin/contenido.html", "", "../",
+                   extra='<meta name="robots" content="noindex, nofollow">') + f"""<body>
+{encabezado(cfg, "../")}
+<main id="contenido" class="ancho admin">
+  <h1>Fotos y videos de cada publicación</h1>
+  <p class="resumen-contenido">{pendientes} de {len(pubs)} publicaciones necesitan algo. La página se actualiza cada vez que se publica el sitio.</p>
+  <div class="acciones">{editar}</div>
+  <div class="tabla-envoltura" tabindex="0" role="region" aria-label="Estado del contenido">
+  <table class="tabla-contenido">
+    <thead><tr><th>Fecha</th><th>Publicación</th><th>Fotos</th><th>Video</th><th>Estado</th><th>Dónde subir</th></tr></thead>
+    <tbody>{''.join(filas)}</tbody>
+  </table>
+  </div>
+</main>
 </body></html>
 """)
 
@@ -736,7 +897,10 @@ def ics(pubs, cfg, nombre):
                    f"DURATION:PT{int(cfg.get('duracion_minutos', 30))}M",
                    f"SUMMARY:{ics_texto('[' + l['nombre'] + '] ' + p['titulo'])}",
                    f"DESCRIPTION:{ics_texto(p['formato'] + ' · ' + p['texto'] + chr(10) + chr(10) + url)}",
-                   f"CATEGORIES:{ics_texto(l['nombre'])}", f"URL:{url}", "END:VEVENT"]
+                   f"CATEGORIES:{ics_texto(l['nombre'])}", f"URL:{url}"]
+        if cfg.get("ubicacion"):
+            lineas.append(f"LOCATION:{ics_texto(cfg['ubicacion'].get('nombre', ''))}")
+        lineas.append("END:VEVENT")
     lineas.append("END:VCALENDAR")
     return "\r\n".join(ics_plegar(x) for x in lineas) + "\r\n"
 
@@ -772,6 +936,7 @@ def main():
         escribir(SALIDA / "p" / p["id"] / "evento.ics", ics([p], cfg, p["titulo"]))
     escribir(SALIDA / "embed" / "index.html", pagina_embed(pubs, cfg))
     escribir(SALIDA / "admin" / "index.html", pagina_admin(cfg))
+    escribir(SALIDA / "admin" / "contenido.html", pagina_contenido(pubs, cfg))
     escribir(SALIDA / "calendario.ics", ics(pubs, cfg, f"{cfg['sitio']} · {cfg['institucion']}"))
 
     datos = {
@@ -783,7 +948,8 @@ def main():
             "linea": p["linea"], "linea_nombre": cfg["lineas"][p["linea"]]["nombre"], "formato": p["formato"],
             "titulo": p["titulo"], "texto": p["texto"], "hashtags": p["hashtags"],
             "imagen": p.get("imagen_abs") or None,
-            "imagenes": [x if x.startswith("http") else f"{cfg['url_base']}/{x.lstrip('/')}" for x in p["imagenes"]],
+            "imagenes": [x if x.startswith("http") else f"{cfg['url_base']}/{x.lstrip('/')}" for x in p.get("imagenes_web", [])],
+            "videos": [f"https://www.youtube.com/watch?v={v}" for v in p["videos"]],
             "imagen_compartir": p["og_abs"],
             "url": f"{cfg['url_base']}/p/{p['id']}/", "enlace_facebook": p["enlace"] or None, "estado": p["estado"],
         } for p in pubs],

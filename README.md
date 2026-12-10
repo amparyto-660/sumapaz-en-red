@@ -32,8 +32,8 @@ tarjeta de 1200×630 por publicación con Pillow. Si Pillow no está disponible,
 | Ruta | Para qué |
 |---|---|
 | `config.json` | Nombre, dirección pública (`url_base`), líneas, colores, formatos, fuente de datos |
-| `datos/publicaciones.csv` | Calendario de noviembre de 2026 (punto de partida) |
-| `datos/plantilla-publicaciones.xlsx` | La misma información en Excel, con listas desplegables, para importar a Google Sheets |
+| `datos/publicaciones.xlsx` | Calendario de noviembre de 2026 en Excel, con listas desplegables. Es la fuente del sitio y se puede importar a Google Sheets |
+| `static/imagenes/<fecha-tema>/` | Una carpeta por publicación para sus fotos |
 | `build.py` | Genera el sitio en `public/` |
 | `graficos.py` | Dibuja las tarjetas para compartir y las piezas; comprueba que ningún texto se salga de su caja ni choque con otro elemento |
 | `static/` | Estilos, scripts, imágenes de las publicaciones y tarjetas por defecto |
@@ -54,7 +54,7 @@ cd public && python -m http.server 8000
 
 ### 1. Hoja de cálculo y Apps Script
 
-1. Crea una hoja de Google e importa `datos/plantilla-publicaciones.xlsx` (Archivo → Importar).
+1. Crea una hoja de Google e importa `datos/publicaciones.xlsx` (Archivo → Importar).
    Renombra la pestaña a **Publicaciones** si hace falta.
 2. En la hoja: **Extensiones → Apps Script**. Pega el contenido de `apps-script/Codigo.gs` y guarda.
 3. Ejecuta la función **`configurar`** una vez y acepta los permisos. Deja las columnas como texto,
@@ -90,12 +90,62 @@ cd public && python -m http.server 8000
 
 - **Desde la hoja:** escribe o edita filas. En máximo unos 10 minutos el sitio se actualiza.
 - **Desde el formulario:** abre `/admin/`, entra con la clave y crea o edita publicaciones.
-- **Imágenes:** pon una URL pública o súbelas a `static/imagenes/` y escribe la ruta. Para un
-  carrusel, separa varias imágenes con `|`. Si no hay imagen, se dibuja una tarjeta con el título.
 - **Estado `borrador`:** la publicación no aparece en el sitio.
 - **Compartir:** abre la publicación y usa los botones, o copia su enlace en cualquier red social.
   Si Facebook muestra una vista previa vieja, pasa el enlace por el
   [Depurador de contenido compartido](https://developers.facebook.com/tools/debug/) y pulsa *Volver a extraer*.
+
+## Actualizar fotos, videos y ubicación
+
+La página **`/admin/contenido.html`** muestra qué le falta a cada publicación y trae el enlace
+directo para subir sus fotos. Se actualiza cada vez que se publica el sitio.
+
+### Fotos y carruseles
+
+1. Cada publicación tiene su carpeta en `static/imagenes/`, por ejemplo
+   `static/imagenes/11-18-cosecha-saberes/`. La ruta está en la columna **imagen** de la hoja.
+2. En GitHub abre la carpeta (o usa el enlace de `/admin/contenido.html`), pulsa
+   **Add file → Upload files**, arrastra las fotos y pulsa **Commit changes**.
+3. Las fotos salen en orden de nombre: llámalas `01.jpg`, `02.jpg`, `03.jpg`… La primera es la portada
+   y la imagen que se ve al compartir el enlace.
+4. Un **Carrusel** necesita al menos 2 fotos; **Foto**, **Infografía** y **Story**, al menos 1.
+5. Sirven las fotos tal como salen del celular (JPG, PNG, WebP o GIF). El sitio las endereza, las
+   reduce a 1600 px y las comprime. Si una foto pesa más de 25 MB, GitHub no la recibe por la web.
+
+También se puede escribir en la columna **imagen** una URL pública o varias rutas separadas con `|`.
+Las carpetas de Google Drive no funcionan: Drive no entrega las fotos con una dirección directa.
+
+### Videos de YouTube
+
+1. Sube el video a YouTube como **público** u **oculto** (no privado).
+2. Copia el enlace (**Compartir → Copiar**). Sirven `youtu.be/…`, `youtube.com/watch?v=…`, Shorts y transmisiones.
+3. Pégalo en la columna **video** de la publicación. Si son varios, sepáralos con `|`.
+   - Con la hoja de Google conectada: escríbelo en la hoja o en el formulario `/admin/`.
+   - Sin la hoja: descarga `datos/publicaciones.xlsx` desde GitHub, edítalo en Excel y súbelo de nuevo
+     a la carpeta `datos/` con **Upload files** (reemplaza al anterior).
+4. Para un **En vivo**, pega el enlace de la transmisión cuando termine.
+
+La página de la publicación muestra la miniatura del video y solo lo carga cuando alguien pulsa
+reproducir, para no gastar datos. Si la publicación no tiene fotos, la miniatura del video se usa
+como imagen al compartir.
+
+### Ubicación del colegio
+
+En `config.json`, dentro de `ubicacion`:
+
+- `enlace_maps`: el enlace de Google Maps del colegio (**Compartir → Copiar vínculo**). Lo usa el
+  botón *Abrir en Google Maps*.
+- `consulta_mapa`: lo que busca el mapa de la página y el botón *Cómo llegar*. Para que marque el
+  punto exacto, escribe las coordenadas, por ejemplo `4.0123,-74.2345` (en Google Maps, clic derecho
+  sobre el colegio y clic en los números).
+
+El mapa no se carga hasta que la persona pulsa *Mostrar el mapa aquí*.
+
+### Después de cambiar algo
+
+El sitio se vuelve a publicar solo en uno o dos minutos (pestaña **Actions** del repositorio). Si
+Facebook sigue mostrando la imagen anterior de un enlace, pásalo por el
+[Depurador de contenido compartido](https://developers.facebook.com/tools/debug/) y pulsa *Volver a extraer*.
 
 ## Incrustar o reutilizar los datos
 

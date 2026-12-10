@@ -5,9 +5,16 @@
   "lugar": "Sumapaz, Bogotá",
   "url_base": "https://amparyto-660.github.io/sumapaz-en-red",
   "zona_horaria": "America/Bogota",
-  "fuente_datos": "datos/publicaciones.csv",
+  "fuente_datos": "datos/publicaciones.xlsx",
   "apps_script_url": "",
   "facebook_pagina": "",
+  "repositorio": "amparyto-660/sumapaz-en-red",
+  "ubicacion": {
+    "nombre": "Colegio Gimnasio del Campo Juan de la Cruz Varela IED",
+    "detalle": "Localidad de Sumapaz, zona rural de Bogotá",
+    "enlace_maps": "",
+    "consulta_mapa": "Colegio Gimnasio del Campo Juan de la Cruz Varela, Sumapaz, Bogotá"
+  },
   "duracion_minutos": 30,
   "firma_corta": "Sumapaz en Red · Gimnasio del Campo",
   "lineas": {
