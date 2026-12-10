@@ -1,125 +1,102 @@
-"""Dibuja las piezas gráficas de las dos publicaciones detalladas.
+"""Dibuja las piezas gráficas con verificación de choques (graficos.Lienzo).
 
-- Carrusel de matrículas 2027 (4 diapositivas de 1080x1350, formato vertical de Facebook).
-- Portada del Reel de English Day (1080x1920).
+- Carrusel de matrículas 2027: 4 diapositivas de 1080x1350 (vertical de Facebook).
+- Portada del Reel de English Day: 1080x1920.
+- Tarjetas para compartir por defecto (una por línea) y la portada del sitio.
+Si algún texto no cabe o choca con otro elemento, el script se detiene con el motivo.
 """
+import json
 import sys
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
-from PIL import Image, ImageDraw  # noqa: E402
-from graficos import (CREMA, TINTA, BLANCO, hex_rgb, mezclar, fuente, envolver, montanas,  # noqa: E402
-                      frailejon, etiqueta)
+from graficos import (Lienzo, paisaje, pieza_vertical, tarjeta_og, hex_rgb, mezclar,  # noqa: E402
+                      MUSGO, PAPEL, SUAVE, FLOR, NIEBLA)
 
+cfg = json.loads((RAIZ / "config.json").read_text(encoding="utf-8"))
+L = cfg["lineas"]
 SALIDA = RAIZ / "static" / "imagenes"
 SALIDA.mkdir(parents=True, exist_ok=True)
-NARANJA, VERDE, AZUL, AMARILLO = hex_rgb("#e8661c"), hex_rgb("#2e7d32"), hex_rgb("#1d5fa8"), hex_rgb("#f2b705")
 PIE = "Gimnasio del Campo Juan de la Cruz Varela · #SumapazEnRed"
+FAM = L["familias"]["color"]
+W, H = 1080, 1350
 
-
-def base(w=1080, h=1350, n=None, total=4):
-    img = Image.new("RGB", (w, h), CREMA)
-    d = ImageDraw.Draw(img)
-    d.rectangle([0, 0, w, 150], fill=NARANJA)
-    etiqueta(d, 70, 50, "FAMILIAS · MATRÍCULAS 2027", mezclar(NARANJA, TINTA, 0.35), tam=30)
-    if n:
-        f = fuente(30, "Bold")
-        t = f"{n}/{total}"
-        d.text((w - 70 - d.textlength(t, font=f), 58), t, font=f, fill=BLANCO)
-    montanas(img, h - 70, VERDE, capas=3, alto=230)
-    d = ImageDraw.Draw(img)
-    d.rectangle([0, h - 80, w, h], fill=mezclar(VERDE, TINTA, 0.4))
-    f = fuente(26, "SemiBold")
-    d.text(((w - d.textlength(PIE, font=f)) / 2, h - 58), PIE, font=f, fill=BLANCO)
-    return img, d
-
-
-def escribir(d, x, y, texto, tam, peso="ExtraBold", color=TINTA, ancho=940, interlinea=1.18):
-    f = fuente(tam, peso)
-    for ln in envolver(d, texto, f, ancho):
-        d.text((x, y), ln, font=f, fill=color)
-        y += int(tam * interlinea)
-    return y
-
-
-# 1. Portada
-img, d = base(n=1)
-y = escribir(d, 70, 240, "Familias de Sumapaz:", 52, "Bold", mezclar(NARANJA, TINTA, 0.2))
-y = escribir(d, 70, y + 10, "¡Renovemos la matrícula 2027!", 104, "Black", TINTA, 900, 1.08)
-y = escribir(d, 70, y + 30, "La educación de nuestros niños, niñas y jóvenes continúa en su territorio.",
-             42, "Medium", TINTA, 900, 1.3)
-frailejon(d, 850, 860, 1.6)
-frailejon(d, 720, 930, 1.05)
-img.save(SALIDA / "matriculas-2027-1.png", optimize=True)
+# 1. Portada del carrusel
+pieza_vertical(SALIDA / "matriculas-2027-1.png", W, H, FAM, "Familias · Matrículas 2027", "1 de 4", [
+    {"nombre": "saludo", "texto": "Familias de Sumapaz:", "alto": 70, "tam": 52, "peso": "Bold",
+     "color": hex_rgb(FAM), "lineas": 1, "despues": 12},
+    {"nombre": "titular", "texto": "¡Renovemos la matrícula 2027!", "alto": 330, "tam": 112, "min": 70,
+     "lineas": 3, "interlinea": 1.02, "despues": 34},
+    {"nombre": "bajada", "texto": "La educación de nuestros niños, niñas y jóvenes continúa en su territorio.",
+     "alto": 170, "tam": 46, "peso": "Regular", "lineas": 3, "interlinea": 1.25},
+], PIE)
 
 # 2. Documentos
-img, d = base(n=2)
-y = escribir(d, 70, 230, "¿Qué documentos necesitamos?", 74, "Black")
-items = ["Documento de identidad del estudiante", "Certificado de afiliación a salud",
-         "Recibo de un servicio público", "Documentos del padre, madre o acudiente"]
-y += 30
-for it in items:
-    d.ellipse([70, y + 4, 122, y + 56], fill=VERDE)
-    d.line([(83, y + 31), (94, y + 43), (111, y + 19)], fill=BLANCO, width=7)
-    y = escribir(d, 150, y + 2, it, 44, "SemiBold", TINTA, 840, 1.2) + 26
-d.rounded_rectangle([70, y + 10, 1010, y + 170], radius=28, fill=mezclar(AMARILLO, CREMA, 0.55))
-escribir(d, 105, y + 38, "Preescolar: carné de vacunas y control de crecimiento y desarrollo.", 38, "Bold",
-         TINTA, 870, 1.25)
-img.save(SALIDA / "matriculas-2027-2.png", optimize=True)
+pieza_vertical(SALIDA / "matriculas-2027-2.png", W, H, FAM, "Familias · Matrículas 2027", "2 de 4", [
+    {"nombre": "titular", "texto": "¿Qué documentos necesitamos?", "alto": 190, "tam": 80, "min": 56,
+     "lineas": 2, "interlinea": 1.04, "despues": 30},
+    {"tipo": "lista", "alto": 110, "tam": 42, "items": [
+        "Documento de identidad del estudiante", "Certificado de afiliación a salud",
+        "Recibo de un servicio público", "Documentos del padre, madre o acudiente"]},
+    {"tipo": "recuadro", "nombre": "preescolar", "alto": 150, "tam": 38,
+     "texto": "Preescolar: carné de vacunas y control de crecimiento y desarrollo."},
+], PIE, frailejones=((0.86, 0.55, 0.9),))
 
 # 3. Paso a paso
-img, d = base(n=3)
-y = escribir(d, 70, 230, "Paso a paso", 84, "Black")
-pasos = ["Acérquense a la sede del colegio.", "Diligencien y firmen la prematrícula o la renovación.",
-         "Actualicen datos de contacto y documentos."]
-y += 40
-for i, p in enumerate(pasos, 1):
-    d.ellipse([70, y, 160, y + 90], fill=NARANJA)
-    f = fuente(54, "Black")
-    d.text((115 - d.textlength(str(i), font=f) / 2, y + 14), str(i), font=f, fill=BLANCO)
-    y = max(escribir(d, 190, y + 12, p, 46, "SemiBold", TINTA, 820, 1.2), y + 100) + 40
-img.save(SALIDA / "matriculas-2027-3.png", optimize=True)
+pieza_vertical(SALIDA / "matriculas-2027-3.png", W, H, FAM, "Familias · Matrículas 2027", "3 de 4", [
+    {"nombre": "titular", "texto": "Paso a paso", "alto": 110, "tam": 92, "min": 60, "lineas": 1, "despues": 44},
+    {"tipo": "pasos", "alto": 150, "tam": 46, "items": [
+        "Acérquense a la sede del colegio.", "Diligencien y firmen la prematrícula o la renovación.",
+        "Actualicen datos de contacto y documentos."]},
+], PIE)
 
 # 4. Mensaje
-img, d = base(n=4)
-y = escribir(d, 70, 300, "Cada estudiante cuenta.", 88, "Black", TINTA, 940, 1.1)
-y = escribir(d, 70, y + 10, "Cada familia es importante.", 88, "Black", NARANJA, 940, 1.1)
-escribir(d, 70, y + 50, "Juntos seguimos construyendo oportunidades para la educación rural de Sumapaz.",
-         44, "Medium", TINTA, 680, 1.3)
-frailejon(d, 900, 1000, 1.3)
-img.save(SALIDA / "matriculas-2027-4.png", optimize=True)
+pieza_vertical(SALIDA / "matriculas-2027-4.png", W, H, FAM, "Familias · Matrículas 2027", "4 de 4", [
+    {"nombre": "frase1", "texto": "Cada estudiante cuenta.", "alto": 220, "tam": 96, "min": 64, "lineas": 2,
+     "interlinea": 1.04, "despues": 10},
+    {"nombre": "frase2", "texto": "Cada familia es importante.", "alto": 220, "tam": 96, "min": 64,
+     "lineas": 2, "interlinea": 1.04, "color": hex_rgb(FAM), "despues": 40},
+    {"nombre": "cierre", "texto": "Juntos seguimos construyendo oportunidades para la educación rural de Sumapaz.",
+     "alto": 170, "tam": 44, "peso": "Regular", "lineas": 3, "interlinea": 1.25},
+], PIE)
 
-# Portada del Reel de English Day
-W, H = 1080, 1920
-img = Image.new("RGB", (W, H), AMARILLO)
-montanas(img, H - 120, AZUL, capas=3, alto=520)
-d = ImageDraw.Draw(img)
-frailejon(d, 860, 1330, 2.0)
-frailejon(d, 690, 1430, 1.3)
-etiqueta(d, 80, 170, "APRENDEMOS · REEL", TINTA, tam=34)
-y = escribir(d, 80, 300, "English Day", 150, "Black", TINTA, 940, 1.0)
-y = escribir(d, 80, y + 20, "From the páramo to the world", 60, "Bold", mezclar(AZUL, TINTA, 0.3), 920, 1.15)
-# globo de diálogo
-bx, by = 80, y + 90
-d.rounded_rectangle([bx, by, bx + 640, by + 170], radius=50, fill=BLANCO)
-d.polygon([(bx + 120, by + 165), (bx + 90, by + 250), (bx + 210, by + 165)], fill=BLANCO)
-f = fuente(64, "ExtraBold")
-d.text((bx + 46, by + 48), "Hello from", font=f, fill=TINTA)
-d.text((bx + 46 + d.textlength("Hello from ", font=f), by + 48), "Sumapaz!", font=f, fill=hex_rgb("#e8661c"))
-d.rectangle([0, H - 120, W, H], fill=TINTA)
-f = fuente(32, "SemiBold")
-d.text(((W - d.textlength(PIE, font=f)) / 2, H - 80), PIE, font=f, fill=BLANCO)
-img.save(SALIDA / "english-day-portada.png", optimize=True)
-# Tarjetas por defecto (sin Pillow en el servidor) y portada del sitio
-import json  # noqa: E402
-from graficos import tarjeta_og  # noqa: E402
-cfg = json.loads((RAIZ / "config.json").read_text(encoding="utf-8"))
+# Portada del Reel (9:16)
+APR = hex_rgb(L["aprendemos"]["color"])
+RW, RH = 1080, 1920
+FONDO_REEL = mezclar(FLOR, PAPEL, .25)
+lz = Lienzo(RW, RH, FONDO_REEL)
+m = 80
+alto_p = 640
+lz.img.paste(paisaje(RW, alto_p, hex_rgb(L["agenda"]["color"]), ((0.72, 0.50, 1.7), (0.50, 0.64, 1.1)),
+                     arriba=FONDO_REEL),
+             (0, RH - alto_p))
+lz.reservar("paisaje", (0, RH - alto_p, RW, RH))
+lz.pastilla("etiqueta", "Aprendemos · Reel", m, 150, MUSGO, tam=34)
+u, _ = lz.texto("título", "English Day", (m, 260, RW - m, 560), 190, 110, "Bold", MUSGO, max_lineas=2,
+                interlinea=.98)
+u, _ = lz.texto("lema", "From the páramo to the world", (m, u[3] + 24, RW - m, u[3] + 24 + 150), 66, 40,
+                "Bold", APR, max_lineas=2, interlinea=1.1)
+by = u[3] + 80
+burbuja = (m, by, RW - m - 120, by + 190)
+lz.draw.rounded_rectangle(burbuja, radius=60, fill=PAPEL)
+lz.draw.polygon([(m + 120, by + 185), (m + 96, by + 270), (m + 220, by + 185)], fill=PAPEL)
+lz.reservar("burbuja", (m, by, RW - m - 120, by + 270))
+lz.texto("saludo", "Hello from Sumapaz!", (m + 50, by + 30, RW - m - 170, by + 160), 76, 44, "Bold", MUSGO,
+         vertical="centro", permitir=("burbuja",))
+lz.draw.rectangle([0, RH - 110, RW, RH], fill=MUSGO)
+lz.reservar("barra", (0, RH - 110, RW, RH), permitir=("paisaje",))
+lz.texto("pie", PIE, (m, RH - 110, RW - m, RH), 34, 20, "Bold", PAPEL, alinear="centro", vertical="centro",
+         permitir=("paisaje", "barra"))
+lz.img.save(SALIDA / "english-day-portada.png", optimize=True)
+
+# Tarjetas por defecto
 og = RAIZ / "static" / "og"
 og.mkdir(parents=True, exist_ok=True)
-firma = f"{cfg['sitio']} · {cfg['institucion'].replace(' IED', '')}"
-for clave, l in cfg["lineas"].items():
-    tarjeta_og(og / f"{clave}.png", l["descripcion"].split(":")[0], "Calendario editorial", l["nombre"], l["color"], firma)
-tarjeta_og(og / "portada.png", "Calendario editorial: la escuela que informa, comparte y transforma",
-           cfg["institucion"].replace(" IED", "") + " · Sumapaz", "Agenda escolar", "#2e7d32", firma)
-print("listo")
+firma = cfg.get("firma_corta") or cfg["sitio"]
+for clave, l in L.items():
+    tarjeta_og(og / f"{clave}.png", l["descripcion"].split(":")[0], "Calendario editorial", l["nombre"],
+               l["color"], firma)
+tarjeta_og(og / "portada.png", "Calendario editorial del colegio", "Agenda, aprendizajes y vida en el páramo",
+           "Sumapaz en Red", L["territorio"]["color"], firma)
+print("listo: piezas y tarjetas sin choques")
