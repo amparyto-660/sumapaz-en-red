@@ -25,6 +25,7 @@ import io
 import json
 import os
 import re
+import hashlib
 import shutil
 import subprocess
 import sys
@@ -213,6 +214,14 @@ def parse_hora(v):
     if manana and hh == 12:
         hh = 0
     return f"{min(hh, 23):02d}:{min(mm, 59):02d}"
+
+
+def ver(rel):
+    """«?v=…» según el contenido del archivo: cada actualización obliga al navegador a bajar la nueva versión."""
+    try:
+        return "?v=" + hashlib.md5((RAIZ / rel).read_bytes()).hexdigest()[:8]
+    except OSError:
+        return ""
 
 
 def orden_natural(ruta):
@@ -545,7 +554,7 @@ def cabeza(cfg, titulo, descripcion, url, imagen, raiz, tipo="website", extra=""
 <link rel="icon" href="{raiz}static/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="{raiz}static/fuentes-web/atkinson-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="{raiz}static/fuentes-web/atkinson-700.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="{raiz}static/estilos.css">
+<link rel="stylesheet" href="{raiz}static/estilos.css{ver('static/estilos.css')}">
 {estilos_lineas(cfg)}
 {extra}
 </head>
@@ -767,7 +776,7 @@ def pagina_inicio(pubs, cfg):
 </main>
 {pie(cfg, "")}
 <script type="application/json" id="datos">{datos}</script>
-<script src="static/app.js" defer></script>
+<script src="static/app.js{ver('static/app.js')}" defer></script>
 </body>
 </html>
 """)
@@ -904,7 +913,7 @@ def pagina_pub(p, anterior, siguiente, cfg):
   <nav class="vecinos" aria-label="Otras publicaciones">{vecino(anterior, 'ant', 'Anterior')}{vecino(siguiente, 'sig', 'Siguiente')}</nav>
 </main>
 {pie(cfg, raiz)}
-<script src="{raiz}static/app.js" defer></script>
+<script src="{raiz}static/app.js{ver('static/app.js')}" defer></script>
 </body>
 </html>
 """)
@@ -921,13 +930,13 @@ def pagina_embed(pubs, cfg):
     return f"""<!DOCTYPE html>
 <html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Próximas publicaciones | {esc(cfg['sitio'])}</title><meta name="robots" content="noindex">
-<link rel="stylesheet" href="../static/estilos.css">{estilos_lineas(cfg)}</head>
+<link rel="stylesheet" href="../static/estilos.css{ver('static/estilos.css')}">{estilos_lineas(cfg)}</head>
 <body class="embed">
 <h1>{MARCA}<span>Próximas publicaciones</span></h1>
 <ul id="proximas">{items}</ul>
 <p class="vacio" hidden>No hay publicaciones próximas por ahora.</p>
 <p class="mas"><a href="../index.html" target="_blank" rel="noopener">Ver el calendario completo de {esc(cfg['sitio'])}</a></p>
-<script src="../static/embed.js" defer></script>
+<script src="../static/embed.js{ver('static/embed.js')}" defer></script>
 </body></html>
 """
 
@@ -979,7 +988,7 @@ def pagina_admin(cfg):
   </div>
 </main>
 <script>window.CONFIG = {conf};</script>
-<script src="../static/admin.js" defer></script>
+<script src="../static/admin.js{ver('static/admin.js')}" defer></script>
 </body></html>
 """)
 
