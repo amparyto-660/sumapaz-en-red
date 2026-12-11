@@ -148,6 +148,11 @@ a.num:hover { background: var(--niebla); }
   background: color-mix(in srgb, var(--c) 11%, var(--papel)); color: var(--musgo); text-decoration: none; min-width: 0; }
 .evento:hover { background: color-mix(in srgb, var(--c) 18%, var(--papel)); }
 .evento-meta { font-size: var(--t-2); color: color-mix(in srgb, var(--c) 70%, var(--musgo)); font-weight: 700; }
+/* fotos y videos que ya tiene la publicación */
+.mat { display: inline-flex; align-items: center; gap: .15rem; margin-left: .35rem; white-space: nowrap; }
+.mat svg { width: 14px; height: 14px; margin-left: .15rem; }
+/* con filtros, un día sin publicaciones visibles deja de ser un enlace */
+.dia.sin-visibles a.num { pointer-events: none; }
 .evento-titulo { font-size: var(--t-1); line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
   overflow: hidden; overflow-wrap: break-word; }
 .evento.oculto, .punto.oculto, .fila-evento.oculto { display: none; }
@@ -170,7 +175,8 @@ a.num:hover { background: var(--niebla); }
 .fila-hora { font-weight: 700; font-size: var(--t-1); color: var(--suave); white-space: nowrap; }
 .fila-titulo { display: block; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .fila-evento:hover .fila-titulo { text-decoration: underline; }
-.fila-meta { display: flex; align-items: center; gap: .4rem; font-size: var(--t-1); color: var(--suave); }
+.fila-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .4rem; font-size: var(--t-1); color: var(--suave); }
+.fila-mat { white-space: nowrap; }
 .sep { color: var(--borde-fuerte); }
 .sin-resultados { margin: 1rem 0; padding: 1rem; background: var(--papel); border-radius: var(--r-l); border: 1px dashed var(--borde-fuerte); }
 

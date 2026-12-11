@@ -67,18 +67,94 @@
     btnAnt.addEventListener('click', function () { mostrar(indice - 1, true); });
     btnSig.addEventListener('click', function () { mostrar(indice + 1, true); });
 
-    // ----- filtros
-    var filtros = $$('.filtro'), selFormato = $('#formato');
-    function aplicar() {
-      var activas = filtros.filter(function (b) { return b.getAttribute('aria-pressed') === 'true'; })
+    // ----- filtros: línea, formato planeado y material subido (fotos / video)
+    var filtros = $$('.filtro'), selFormato = $('#formato'), selMaterial = $('#material');
+    var datos = [];
+    try { datos = JSON.parse($('#datos').textContent); } catch (e) { /* sin datos */ }
+
+    function lineasActivas() {
+      return filtros.filter(function (b) { return b.getAttribute('aria-pressed') === 'true'; })
         .map(function (b) { return b.dataset.linea; });
-      var fmt = selFormato.value;
-      function visible(el) { return activas.indexOf(el.dataset.linea) >= 0 && (!fmt || el.dataset.formato === fmt); }
+    }
+    // ¿pasa una publicación los filtros? (conLinea = false: ignora el filtro de línea, para los conteos)
+    function pasa(linea, formato, mat, conLinea, activas) {
+      var fmt = selFormato.value, pedido = selMaterial ? selMaterial.value : '';
+      if (conLinea && activas.indexOf(linea) < 0) return false;
+      if (fmt && formato !== fmt) return false;
+      if (pedido === 'sin') return !mat;
+      if (pedido && (' ' + (mat || '') + ' ').indexOf(' ' + pedido + ' ') < 0) return false;
+      return true;
+    }
+    function hayFiltros(activas) {
+      return !!selFormato.value || !!(selMaterial && selMaterial.value) || activas.length < filtros.length;
+    }
+
+    function aplicar() {
+      var activas = lineasActivas();
+      function visible(el) { return pasa(el.dataset.linea, el.dataset.formato, el.dataset.material, true, activas); }
       $$('.evento, .puntos .punto, .fila-evento').forEach(function (el) { el.classList.toggle('oculto', !visible(el)); });
       $$('.dia-lista').forEach(function (g) { g.classList.toggle('oculto', !$('.fila-evento:not(.oculto)', g)); });
       var mes = meses[indice];
-      $('.sin-resultados', mes).hidden = !!$('.fila-evento:not(.oculto)', mes) || !$('.fila-evento', mes);
+      var filas = $$('.fila-evento', mes), vistas = filas.filter(function (f) { return !f.classList.contains('oculto'); });
+      $('.sin-resultados', mes).hidden = !!vistas.length || !filas.length;
+
+      // resumen del mes
+      resumen.textContent = hayFiltros(activas) && filas.length
+        ? vistas.length + ' de ' + filas.length + ' publicaciones con estos filtros'
+        : mes.dataset.resumen;
+
+      // cuántas hay en cada línea con el formato y el material elegidos
+      filtros.forEach(function (b) {
+        var n = filas.filter(function (f) {
+          return f.dataset.linea === b.dataset.linea && pasa(f.dataset.linea, f.dataset.formato, f.dataset.material, false, activas);
+        }).length;
+        var c = $('.cuenta', b);
+        if (c) c.textContent = n;
+      });
+
+      // días: el número solo lleva a la lista si quedan publicaciones visibles
+      $$('.dia', mes).forEach(function (d) {
+        var num = $('a.num', d);
+        if (!num) return;
+        var n = $$('.evento:not(.oculto)', d).length;
+        d.classList.toggle('sin-visibles', !n);
+        num.tabIndex = n ? 0 : -1;
+        num.setAttribute('aria-label', num.dataset.dia + ': ' +
+          (n ? n + (n === 1 ? ' publicación' : ' publicaciones') : 'sin publicaciones con estos filtros'));
+      });
+      pintarProximo(activas);
     }
+
+    // ----- «Lo próximo» (o lo más reciente, si el calendario ya pasó), con los mismos filtros
+    function pintarProximo(activas) {
+      var ol = $('.proximo-lista'), vacio = $('.proximo-vacio');
+      if (!ol) return;
+      var marca = hoy.fecha + ' ' + hoy.hora;
+      var elegibles = datos.filter(function (p) { return pasa(p.l, p.fo, p.m, true, activas); });
+      var futuras = elegibles.filter(function (p) { return p.f + ' ' + p.h >= marca; });
+      var lista = futuras.slice(0, 3), titulo = 'Lo próximo';
+      if (!lista.length) { lista = elegibles.slice(-3).reverse(); titulo = 'Lo más reciente'; }
+      $('#proximo-titulo').textContent = titulo;
+      ol.innerHTML = '';
+      lista.forEach(function (p) {
+        var li = document.createElement('li');
+        var d = p.f.split('-');
+        li.innerHTML = '<a class="l-' + p.l + '" href="p/' + p.id + '/index.html">' +
+          '<span class="fecha-tile" aria-hidden="true"><span class="ft-dia"></span><span class="ft-mes"></span></span>' +
+          '<span><span class="px-titulo"></span><span class="px-meta"><span class="punto"></span><span class="px-txt"></span></span></span></a>';
+        li.querySelector('.ft-dia').textContent = +d[2];
+        li.querySelector('.ft-mes').textContent = MESES[+d[1] - 1].slice(0, 3);
+        li.querySelector('.px-titulo').textContent = p.t;
+        li.querySelector('.px-txt').textContent = +d[2] + ' de ' + MESES[+d[1] - 1] + ', ' + hora12(p.h) + ' · ' + p.fo;
+        ol.appendChild(li);
+      });
+      ol.hidden = !lista.length;
+      if (vacio) {
+        vacio.hidden = !!lista.length;
+        vacio.textContent = datos.length ? 'No hay publicaciones con estos filtros.' : 'Todavía no hay publicaciones cargadas.';
+      }
+    }
+
     filtros.forEach(function (b) {
       b.addEventListener('click', function () {
         b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
@@ -86,10 +162,12 @@
       });
     });
     selFormato.addEventListener('change', aplicar);
+    if (selMaterial) selMaterial.addEventListener('change', aplicar);
     $$('.limpiar').forEach(function (b) {
       b.addEventListener('click', function () {
         filtros.forEach(function (f) { f.setAttribute('aria-pressed', 'true'); });
         selFormato.value = '';
+        if (selMaterial) selMaterial.value = '';
         aplicar();
       });
     });
@@ -117,28 +195,6 @@
 
     mostrar(indice, false);
 
-    // ----- «Lo próximo» (o lo más reciente, si el calendario ya pasó)
-    var datos = [];
-    try { datos = JSON.parse($('#datos').textContent); } catch (e) { /* sin datos */ }
-    var marca = hoy.fecha + ' ' + hoy.hora;
-    var futuras = datos.filter(function (p) { return p.f + ' ' + p.h >= marca; });
-    var lista = futuras.slice(0, 3), titulo = 'Lo próximo';
-    if (!lista.length) { lista = datos.slice(-3).reverse(); titulo = 'Lo más reciente'; }
-    $('#proximo-titulo').textContent = titulo;
-    var ol = $('.proximo-lista');
-    lista.forEach(function (p) {
-      var li = document.createElement('li');
-      var d = p.f.split('-');
-      li.innerHTML = '<a class="l-' + p.l + '" href="p/' + p.id + '/index.html">' +
-        '<span class="fecha-tile" aria-hidden="true"><span class="ft-dia"></span><span class="ft-mes"></span></span>' +
-        '<span><span class="px-titulo"></span><span class="px-meta"><span class="punto"></span><span class="px-txt"></span></span></span></a>';
-      li.querySelector('.ft-dia').textContent = +d[2];
-      li.querySelector('.ft-mes').textContent = MESES[+d[1] - 1].slice(0, 3);
-      li.querySelector('.px-titulo').textContent = p.t;
-      li.querySelector('.px-txt').textContent = +d[2] + ' de ' + MESES[+d[1] - 1] + ', ' + hora12(p.h);
-      ol.appendChild(li);
-    });
-    if (!lista.length) ol.outerHTML = '<p class="proximo-vacio">Todavía no hay publicaciones cargadas.</p>';
   }
 
   // ================================================================ página de publicación
