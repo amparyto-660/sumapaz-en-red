@@ -496,6 +496,8 @@ ICONOS = {
     "compartir": '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="12" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="19" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4" stroke="currentColor" stroke-width="2"/></svg>',
     "izq": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     "der": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "camara": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+    "play": '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg>',
     "mapa": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="2.4" fill="currentColor"/></svg>',
 }
 
@@ -582,11 +584,30 @@ def pie(cfg, raiz):
 </footer>"""
 
 
+def material(p):
+    """Fotos y videos que ya tiene la publicación (no el formato planeado)."""
+    fotos = len(p.get("imagenes_web") or p.get("imagenes") or [])
+    videos = len(p.get("videos") or []) + len(p.get("videos_web") or [])
+    clases = " ".join(x for x, n in (("fotos", fotos), ("video", videos)) if n)
+    partes = ([f"{fotos} foto" + ("s" if fotos != 1 else "")] if fotos else []) + \
+             ([f"{videos} video" + ("s" if videos != 1 else "")] if videos else [])
+    return fotos, videos, clases, ", ".join(partes)
+
+
+def iconos_material(p):
+    fotos, videos, _, texto = material(p)
+    if not texto:
+        return ""
+    return (f'<span class="mat" aria-hidden="true">'
+            + (f'{ICONOS["camara"]}{fotos}' if fotos else "") + (f'{ICONOS["play"]}{videos}' if videos else "")
+            + f'</span><span class="sr">, {texto}</span>')
+
+
 def evento(p, cfg, raiz=""):
     l = cfg["lineas"][p["linea"]]
     return (f'<a class="evento l-{p["linea"]}" href="{raiz}p/{p["id"]}/index.html" data-linea="{p["linea"]}" '
-            f'data-formato="{esc(p["formato"])}">'
-            f'<span class="evento-meta">{hora_12(p["hora"])} · {esc(p["formato"])}</span>'
+            f'data-formato="{esc(p["formato"])}" data-material="{material(p)[2]}">'
+            f'<span class="evento-meta">{hora_12(p["hora"])} · {esc(p["formato"])}{iconos_material(p)}</span>'
             f'<span class="evento-titulo">{esc(p["titulo"])}</span>'
             f'<span class="sr">, línea {esc(l["nombre"])}</span></a>')
 
@@ -594,10 +615,11 @@ def evento(p, cfg, raiz=""):
 def tarjeta_lista(p, cfg, raiz=""):
     l = cfg["lineas"][p["linea"]]
     return (f'<li><a class="fila-evento l-{p["linea"]}" href="{raiz}p/{p["id"]}/index.html" data-linea="{p["linea"]}" '
-            f'data-formato="{esc(p["formato"])}">'
+            f'data-formato="{esc(p["formato"])}" data-material="{material(p)[2]}">'
             f'<span class="fila-hora">{hora_12(p["hora"])}</span>'
             f'<span class="fila-cuerpo"><span class="fila-titulo">{esc(p["titulo"])}</span>'
-            f'<span class="fila-meta"><span class="punto"></span>{esc(l["nombre"])} <span class="sep">/</span> {esc(p["formato"])}</span></span>'
+            f'<span class="fila-meta"><span class="punto"></span>{esc(l["nombre"])} <span class="sep">/</span> {esc(p["formato"])}'
+            + (f' <span class="sep">/</span> <span class="fila-mat">{esc(material(p)[3])}</span>' if material(p)[3] else "") + '</span></span>'
             f'{ICONOS["der"]}</a></li>')
 
 
@@ -617,9 +639,11 @@ def mes_html(anio, mes, pubs, cfg):
             finde = " finde" if d.weekday() >= 5 else ""
             etiqueta = f"{fecha_larga(d, con_anio=False)}: " + (
                 f"{len(items)} publicación" + ("es" if len(items) != 1 else "") if items else "sin publicaciones")
-            numero = (f'<a class="num" href="#d-{d.isoformat()}" aria-label="{esc(etiqueta)}">{d.day}</a>' if items
+            numero = (f'<a class="num" href="#d-{d.isoformat()}" aria-label="{esc(etiqueta)}" '
+                      f'data-dia="{esc(fecha_larga(d, con_anio=False))}">{d.day}</a>' if items
                       else f'<span class="num" aria-label="{esc(etiqueta)}">{d.day}</span>')
-            puntos = "".join(f'<span class="punto l-{p["linea"]}" data-linea="{p["linea"]}" data-formato="{esc(p["formato"])}"></span>'
+            puntos = "".join(f'<span class="punto l-{p["linea"]}" data-linea="{p["linea"]}" data-formato="{esc(p["formato"])}" '
+                             f'data-material="{material(p)[2]}"></span>'
                              for p in items[:4])
             eventos = "".join(f"<li>{evento(p, cfg)}</li>" for p in items)
             celdas.append(f'<div class="dia{finde}" data-fecha="{d.isoformat()}">{numero}'
@@ -692,7 +716,7 @@ def pagina_inicio(pubs, cfg):
                       f'{esc(l["descripcion"].split(": ", 1)[-1].capitalize())}</span></li>'
                       for k, l in cfg["lineas"].items())
     datos = json.dumps([{"id": p["id"], "f": p["fecha"].isoformat(), "h": p["hora"], "t": p["titulo"],
-                         "l": p["linea"], "fo": p["formato"]} for p in pubs], ensure_ascii=False)
+                         "l": p["linea"], "fo": p["formato"], "m": material(p)[2]} for p in pubs], ensure_ascii=False)
     primero = meses[0] if meses else (date.today().year, date.today().month)
     url = f"{cfg['url_base']}/"
     desc = f"Calendario editorial de {cfg['institucion']}: agenda escolar, aprendizajes, territorio, familias y momentos que dejan huella."
@@ -714,6 +738,7 @@ def pagina_inicio(pubs, cfg):
       <aside class="proximo" aria-labelledby="proximo-titulo">
         <h2 id="proximo-titulo">Lo próximo</h2>
         <ol class="proximo-lista"></ol>
+        <p class="proximo-vacio" hidden>No hay publicaciones con estos filtros.</p>
       </aside>
     </div>
     {MONTANAS}
@@ -723,6 +748,9 @@ def pagina_inicio(pubs, cfg):
       <div class="filtros">{filtros}</div>
       <div class="controles-der">
         <label class="campo-formato">Formato <select id="formato"><option value="">Todos</option>{opciones}</select></label>
+        <label class="campo-formato">Material <select id="material"><option value="">Todo</option>
+          <option value="fotos">Con fotos</option><option value="video">Con video</option>
+          <option value="sin">Sin fotos ni video</option></select></label>
         <div class="vista" role="group" aria-label="Vista">
           <button type="button" data-vista="calendario" aria-pressed="true">Calendario</button>
           <button type="button" data-vista="lista" aria-pressed="false">Lista</button>
